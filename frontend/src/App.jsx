@@ -1,17 +1,3 @@
-/**
- * App.jsx — Main Application Component
- * ======================================
- * WHY THIS ARCHITECTURE:
- * The App manages the overall application state and layout.
- * It uses a simple state machine pattern (screen: 'input' | 'progress' | 'report')
- * instead of a router because we only have 3 views and they flow linearly.
- *
- * State Flow:
- *   'input' → user types query → 'progress' → agents run → 'report'
- *       ↑                                                       |
- *       └───── user clicks "New Research" ──────────────────────┘
- */
-
 import { useState, useEffect, useCallback } from 'react'
 import HeroSection from './components/HeroSection'
 import ResearchInput from './components/ResearchInput'
@@ -21,7 +7,7 @@ import HistorySidebar from './components/HistorySidebar'
 import AuthModal from './components/AuthModal'
 import { supabase } from './lib/supabase'
 
-// Back-end URL pointer (Uses environment variable in production, falls back to localhost)
+
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 function App() {

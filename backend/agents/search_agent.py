@@ -1,26 +1,3 @@
-"""
-search_agent.py — The Research Search Agent
-============================================
-WHY THIS AGENT EXISTS:
-After the Planner breaks the question into sub-tasks, we need to actually
-FIND information. This agent takes those sub-tasks and performs web searches
-using the Tavily API.
-
-WHY TAVILY (not Google or Bing):
-Regular search APIs return just links and titles. Tavily is built specifically
-for AI agents — it returns:
-  - Clean text content (not raw HTML)
-  - Relevance scores
-  - Content snippets ready for LLM consumption
-This saves us from having to scrape websites and clean HTML ourselves.
-
-The agent has the Tavily search tool attached, so it can:
-1. Read each sub-task from the Planner
-2. Craft optimal search queries
-3. Execute searches and collect results
-4. Return a structured list of sources with content
-"""
-
 from crewai import Agent, Task
 from backend.config import get_llm, TAVILY_API_KEY
 

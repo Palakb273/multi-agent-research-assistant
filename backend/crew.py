@@ -1,38 +1,3 @@
-"""
-crew.py — CrewAI Orchestration Layer
-======================================
-WHY THIS FILE EXISTS:
-This is the "conductor" of our multi-agent orchestra. While each agent
-module defines WHO an agent is and WHAT it does, this module defines
-HOW they work TOGETHER.
-
-CrewAI's `Crew` class handles:
-1. Sequential task execution (Agent 1 → Agent 2 → Agent 3 → Agent 4)
-2. Passing output from one agent as input to the next
-3. Error handling and retries
-4. Verbose logging for debugging
-
-FLOW:
-  User Query
-     ↓
-  Planner Agent → breaks query into sub-tasks
-     ↓
-  Search Agent → finds sources for each sub-task
-     ↓
-  Analyzer Agent → extracts insights from sources
-     ↓
-  Writer Agent → produces final Markdown report
-     ↓
-  Saved to Supabase + returned to frontend
-
-WHY SEQUENTIAL (not parallel):
-Each agent DEPENDS on the previous agent's output:
-- Search needs Planner's sub-tasks to know what to search for
-- Analyzer needs Search's sources to have something to analyze
-- Writer needs Analyzer's insights to write the report
-Parallel execution wouldn't make sense for this pipeline.
-"""
-
 import json
 import asyncio
 import re
@@ -46,33 +11,7 @@ from backend.config import get_llm
 
 
 async def run_research(query, progress_callback=None):
-    """
-    Execute the full research pipeline for a given query.
-
-    This is the MAIN ENTRY POINT for the entire agent system.
-
-    Args:
-        query: The user's research question (e.g., "AI ethics")
-        progress_callback: Optional async function called with status updates.
-                          Signature: async callback(agent_name, status, data)
-                          Used by the API server to send SSE events to the frontend.
-
-    Returns:
-        dict with keys:
-            - sub_tasks: Planner output (text)
-            - sources: Search output (text)
-            - analysis: Analyzer output (text)
-            - report: Writer output (Markdown text)
-
-    WHY async:
-    Even though CrewAI itself is synchronous, we wrap it in async because:
-    1. FastAPI is async — we need to not block the event loop
-    2. The progress_callback needs to be async for SSE streaming
-    3. We use asyncio.to_thread() to run the sync crew in a thread pool
-    """
-
     async def notify(agent_name, status, data=None):
-        """Helper to safely call the progress callback."""
         if progress_callback:
             await progress_callback(agent_name, status, data)
 

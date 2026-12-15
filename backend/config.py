@@ -13,19 +13,13 @@ import os
 from dotenv import load_dotenv
 
 # Load .env file from root directory
-# WHY: python-dotenv reads the .env file and injects key-value pairs into
-# os.environ, so the rest of our app can access them securely without
-# hardcoding secrets in source code.
+# WHY: python-dotenv reads the .env file and injects key-value pairs into os.environ, so the rest of our app can access them securely without hardcoding secrets in source code.
 load_dotenv()
 
 # WHY these OpenAI-compatible env vars:
-# CrewAI v1.9+ internally uses OpenAI for its manager LLM and various
-# internal operations. Rather than fighting this, we REDIRECT those
-# calls to Groq's OpenAI-compatible API endpoint. Groq supports the
-# exact same API format as OpenAI, so setting these variables makes
+# CrewAI v1.9+ internally uses OpenAI for its manager LLM and various internal operations. Rather than fighting this, we REDIRECT those calls to Groq's OpenAI-compatible API endpoint. Groq supports the exact same API format as OpenAI, so setting these variables makes
 # CrewAI think it's talking to OpenAI — but it's actually using Groq.
 # This is the officially recommended approach from the CrewAI community.
-#
 # IMPORTANT: We set BOTH OPENAI_API_BASE and OPENAI_BASE_URL because:
 # - Older openai library versions use OPENAI_API_BASE
 # - Newer openai v1+ uses OPENAI_BASE_URL

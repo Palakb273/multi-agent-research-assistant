@@ -1,22 +1,3 @@
-"""
-writer_agent.py — The Research Report Writer Agent
-===================================================
-WHY THIS AGENT EXISTS:
-This is the final agent in the pipeline. It takes the structured analysis
-from the Analyzer and transforms it into a polished, readable research
-report in Markdown format.
-
-WHY MARKDOWN OUTPUT:
-- Universal: renders beautifully in browsers, GitHub, docs, etc.
-- Structured: headers, bullet points, links are all native
-- Exportable: easily converted to PDF, HTML, docx
-- Copyable: users can paste it anywhere and it still looks good
-
-The Writer doesn't add new information — it STRUCTURES and COMMUNICATES
-the analysis in the most effective way possible. It's like having a
-professional technical writer on your research team.
-"""
-
 from crewai import Agent, Task
 from backend.config import get_llm
 

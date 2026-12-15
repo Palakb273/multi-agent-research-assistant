@@ -1,31 +1,3 @@
-"""
-main.py — FastAPI Server
-=========================
-WHY THIS FILE EXISTS:
-This is the HTTP API that connects the frontend to the agent pipeline.
-It exposes three main endpoints:
-
-1. POST /api/research — Starts a new research pipeline
-   - Accepts a JSON body with { "query": "..." }
-   - Returns Server-Sent Events (SSE) with agent progress
-   - WHY SSE: The pipeline takes 30-60 seconds. Without streaming,
-     the user sees nothing for a minute. SSE pushes real-time updates
-     like "Planner is thinking..." → "Searching for sources..." etc.
-
-2. GET /api/history — Returns past research tasks
-   - Used by the history sidebar in the frontend
-   - Returns only metadata (query, status, date) for performance
-
-3. GET /api/research/{id} — Returns a specific research report
-   - Used when clicking a history item to view the full report
-   - Returns ALL data including the full Markdown report
-
-WHY FastAPI (not Flask/Django):
-- Native async support (crucial for SSE streaming)
-- Automatic OpenAPI docs (visit /docs for interactive API testing)
-- Pydantic validation (catches bad requests before they hit our code)
-- High performance (built on Starlette/Uvicorn)
-"""
 
 import json
 import asyncio
@@ -41,15 +13,11 @@ from backend.crew import run_research
 from backend.config import get_supabase_client
 
 
-# ─── Authentication ───────────────────────────────────────────
+#Authentication 
 security = HTTPBearer()
 
 def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)):
-    """
-    Validates the Supabase JWT token sent from the frontend.
-    Returns the user's data (including user_id) and the token string.
-    Raises 401 Unauthorized if the token is invalid or missing.
-    """
+    
     token = credentials.credentials
     try:
         supabase = get_supabase_client()
@@ -61,7 +29,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Security(securi
         raise HTTPException(status_code=401, detail=f"Authentication failed: {str(e)}")
 
 
-# ─── Request/Response Models ───────────────────────────────
+#Request/Response Models 
 class ResearchRequest(BaseModel):
     query: str
 
@@ -73,7 +41,7 @@ class ResearchHistoryItem(BaseModel):
     created_at: str
 
 
-# ─── App Setup ─────────────────────────────────────────────
+#App Setup
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print("🚀 Multi-Agent Research Assistant API starting...")
@@ -98,16 +66,14 @@ app.add_middleware(
 )
 
 
-# ─── Endpoints ─────────────────────────────────────────────
+#Endpoints
 
 @app.post("/api/research")
 async def start_research(
     request: ResearchRequest, 
     auth_data=Depends(get_current_user)
 ):
-    """
-    Start a new research pipeline.
-    """
+    
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Research query cannot be empty")
 
@@ -192,9 +158,6 @@ async def start_research(
 
 @app.get("/api/history")
 async def get_history(auth_data=Depends(get_current_user)):
-    """
-    Get list of past research tasks for the logged in user.
-    """
     user, token = auth_data
     try:
         from backend.supabase_client import get_research_history
@@ -206,10 +169,6 @@ async def get_history(auth_data=Depends(get_current_user)):
 
 @app.get("/api/research/{task_id}")
 async def get_research(task_id: str, auth_data=Depends(get_current_user)):
-    """
-    Get a specific research report by ID.
-    RLS ensures users can only read their own reports.
-    """
     user, token = auth_data
     try:
         from backend.supabase_client import get_research_by_id

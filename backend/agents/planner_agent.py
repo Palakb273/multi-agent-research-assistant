@@ -1,43 +1,8 @@
-"""
-planner_agent.py — The Research Planner Agent
-=============================================
-WHY THIS AGENT EXISTS:
-When a user asks a broad question like "AI ethics", you can't just Google
-that and get a great research report. The question is too vague and wide.
-
-This agent is a "research methodology expert" — it takes the broad question
-and decomposes it into 3-5 focused, searchable sub-tasks. For example:
-  "AI ethics" → [
-    "Historical development of AI ethics frameworks",
-    "Current AI bias and fairness challenges",
-    "Regulatory approaches to AI ethics globally",
-    "Impact of AI ethics on industry practices"
-  ]
-
-This decomposition is crucial because:
-1. The Search Agent gets focused queries → better search results
-2. The final report has clear structure → each sub-task becomes a section
-3. We can parallelize searches in the future
-
-The agent uses NO tools — it relies purely on the LLM's reasoning ability
-to break down the research question intelligently.
-"""
-
 from crewai import Agent, Task
 from backend.config import get_llm
 
 
 def create_planner_agent():
-    """
-    Creates and returns the Planner Agent.
-
-    WHY these specific parameters:
-    - role: Tells the LLM to think like a research planner
-    - goal: Explicitly says to break into sub-tasks (not answer the question)
-    - backstory: Gives the LLM "experience" context to reason better
-    - verbose: True so we can stream status updates to the frontend
-    - allow_delegation: False because this agent works alone
-    """
     return Agent(
         role="Senior Research Planner",
         goal=(
@@ -60,15 +25,6 @@ def create_planner_agent():
 
 
 def create_planner_task(agent, research_query):
-    """
-    Creates the planning task for the given research query.
-
-    WHY the expected_output format:
-    We ask for a numbered list because:
-    1. It's easy for the next agent (Search) to parse
-    2. It provides clear structure for the final report sections
-    3. The descriptions help the Search Agent craft better queries
-    """
     return Task(
         description=(
             f"Analyze the following research question and break it down into "

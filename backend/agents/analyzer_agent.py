@@ -1,43 +1,9 @@
-"""
-analyzer_agent.py — The Research Analyzer Agent
-================================================
-WHY THIS AGENT EXISTS:
-Raw search results are just data — they need ANALYSIS to become knowledge.
-This agent reads through all the sources found by the Search Agent and:
-1. Identifies key themes and patterns across sources
-2. Extracts the most important facts and statistics
-3. Notes contradictions or debates between sources
-4. Ranks findings by importance and relevance
-
-WHY SEPARATE FROM THE WRITER:
-Analysis and writing are fundamentally different cognitive tasks:
-- Analysis = critical thinking: "What does this data MEAN?"
-- Writing = communication: "How do I EXPLAIN this clearly?"
-
-By separating them, each agent can focus on what it does best.
-The Analyzer produces raw insights; the Writer crafts them into prose.
-
-OPTIONAL CHROMA INTEGRATION:
-If ChromaDB is available, this agent can store article embeddings.
-This enables semantic search across all sources — finding connections
-that keyword search would miss. For example, two articles might both
-discuss "algorithmic fairness" even though one calls it "AI bias"
-and the other calls it "machine learning discrimination."
-"""
 
 from crewai import Agent, Task
 from backend.config import get_llm
 
 
 def create_analyzer_agent():
-    """
-    Creates and returns the Analyzer Agent.
-
-    WHY no tools:
-    The Analyzer works purely with the text data provided by the Search Agent.
-    It doesn't need to search or access external resources — its job is
-    to THINK deeply about the information already collected.
-    """
     return Agent(
         role="Senior Research Analyst",
         goal=(
@@ -59,16 +25,6 @@ def create_analyzer_agent():
 
 
 def create_analyzer_task(agent, search_output):
-    """
-    Creates the analysis task based on the Search Agent's output.
-
-    WHY this specific structure:
-    The expected output mirrors a professional research analysis:
-    - Key Findings: the most important discoveries
-    - Themes: patterns that span multiple sources
-    - Contradictions: where sources disagree (important for credibility)
-    - Data Points: specific statistics and facts (makes the report concrete)
-    """
     return Task(
         description=(
             f"Analyze the following research sources and extract meaningful insights:\n\n"
