@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import HeroSection from './components/HeroSection'
 import ResearchInput from './components/ResearchInput'
 import AgentProgress from './components/AgentProgress'
@@ -24,6 +24,7 @@ function App() {
     const [selectedTaskId, setSelectedTaskId] = useState(null)
     const [error, setError] = useState(null)
     const [copyToast, setCopyToast] = useState(false)
+    const socketRef = useRef(null)
 
     const [agentStates, setAgentStates] = useState({
         planner: { status: 'waiting', message: '' },
@@ -101,54 +102,51 @@ function App() {
             writer: { status: 'waiting', message: '' },
         })
 
-        try {
-            const response = await fetch(`${API_BASE}/api/research`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${session.access_token}`
-                },
-                body: JSON.stringify({ query: researchQuery }),
-            })
+        // http://host -> ws://host, https://host -> wss://host
+        const ws = new WebSocket(`${API_BASE.replace(/^http/, 'ws')}/ws/research`)
+        socketRef.current = ws
+        let finished = false
 
-            if (!response.ok) {
-                throw new Error(`Server error: ${response.status}`)
+        ws.onopen = () => {
+            // Browsers can't send headers on a WebSocket, so the token goes in the first message.
+            ws.send(JSON.stringify({ type: 'start', token: session.access_token, query: researchQuery }))
+            setTimeout(fetchHistory, 1000) // show the in-progress task in the sidebar
+        }
+
+        ws.onmessage = (msg) => {
+            let event
+            try { event = JSON.parse(msg.data) } catch { return }
+            if (event.agent === 'complete' || event.agent === 'error' || event.status === 'cancelled') {
+                finished = true
             }
+            handleEvent(event)
+        }
 
-            // Fetch history immediately so the user sees the 'in_progress' task in the sidebar
-            fetchHistory()
-
-            const reader = response.body.getReader()
-            const decoder = new TextDecoder()
-            let buffer = ''
-
-            while (true) {
-                const { done, value } = await reader.read()
-                if (done) break
-
-                buffer += decoder.decode(value, { stream: true })
-                const lines = buffer.split('\n')
-                buffer = lines.pop() || ''
-
-                for (const line of lines) {
-                    if (line.startsWith('data: ')) {
-                        try {
-                            const eventData = JSON.parse(line.slice(6))
-                            handleSSEEvent(eventData)
-                        } catch (e) {
-                            // Skip malformed JSON lines
-                        }
-                    }
-                }
+        ws.onclose = (e) => {
+            socketRef.current = null
+            if (!finished) {
+                setError(e.reason || 'Connection to the server was lost')
+                setScreen('input')
             }
-        } catch (e) {
-            setError(e.message)
-            setScreen('input')
         }
     }
 
-    const handleSSEEvent = (event) => {
+    const cancelResearch = () => {
+        const ws = socketRef.current
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'cancel' }))
+        }
+    }
+
+    const handleEvent = (event) => {
         const { agent, status, data, report: eventReport, chart_data: eventChartData, task_id } = event
+
+        if (status === 'cancelled') {
+            setError('Research cancelled')
+            setScreen('input')
+            fetchHistory()
+            return
+        }
 
         if (agent === 'complete' && status === 'done') {
             setReport(eventReport || '')
@@ -280,6 +278,7 @@ function App() {
                     <AgentProgress
                         query={query}
                         agentStates={agentStates}
+                        onCancel={cancelResearch}
                     />
                 )}
 

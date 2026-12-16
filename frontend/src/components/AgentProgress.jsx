@@ -57,7 +57,7 @@ const AGENTS = [
     },
 ]
 
-function AgentProgress({ query, agentStates }) {
+function AgentProgress({ query, agentStates, onCancel }) {
     return (
         <div className="progress-container">
             <h2 className="progress-title">Agents at Work</h2>
@@ -110,6 +110,11 @@ function AgentProgress({ query, agentStates }) {
                     )
                 })}
             </div>
+            {onCancel && (
+                <button type="button" className="new-research-btn cancel-btn" onClick={onCancel}>
+                    Cancel research
+                </button>
+            )}
         </div>
     )
 }

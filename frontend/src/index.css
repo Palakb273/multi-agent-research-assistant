@@ -1269,3 +1269,8 @@ a:hover {
   background: #fdfdfd !important;
   border-left-color: #666 !important;
 }
+.cancel-btn {
+    margin: 24px auto 0;
+    display: block;
+    width: auto;
+}

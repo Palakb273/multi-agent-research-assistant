@@ -3,30 +3,36 @@ import json
 import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Depends, Security
+from fastapi import FastAPI, HTTPException, Depends, Security, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 from backend.crew import run_research
-from backend.config import get_supabase_client
+from backend.config import get_supabase_client, ALLOWED_ORIGINS
 
 
 #Authentication 
 security = HTTPBearer()
 
-def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)):
-    
-    token = credentials.credentials
+def verify_token(token: str):
+    """Return the Supabase user for a JWT, or raise 401."""
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing auth token")
     try:
         supabase = get_supabase_client()
         user_response = supabase.auth.get_user(token)
-        if not user_response or not user_response.user:
-            raise HTTPException(status_code=401, detail="Invalid auth token")
-        return user_response.user, token
     except Exception as e:
         raise HTTPException(status_code=401, detail=f"Authentication failed: {str(e)}")
+    if not user_response or not user_response.user:
+        raise HTTPException(status_code=401, detail="Invalid auth token")
+    return user_response.user
+
+
+def get_current_user(credentials: HTTPAuthorizationCredentials = Security(security)):
+    token = credentials.credentials
+    return verify_token(token), token
 
 
 #Request/Response Models 
@@ -57,13 +63,72 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Only the frontends listed in ALLOWED_ORIGINS may call this API from a browser.
+# A wildcard origin together with credentials would let any website use a
+# logged-in user's session.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+async def execute_research(query, user_id, token, emit):
+    """Run the pipeline, send every event through `emit`, and save the result.
+
+    Both the SSE and WebSocket endpoints use this, so transport and pipeline
+    logic stay separate.
+    """
+    from backend.supabase_client import log_research_task, update_research_task
+
+    task_record = None
+    try:
+        task_record = log_research_task(query, user_id, token)
+    except Exception as e:
+        print(f"⚠️  Supabase logging skipped: {e}")
+    task_id = task_record["id"] if task_record else None
+
+    def save(updates):
+        if not task_id:
+            return
+        try:
+            update_research_task(task_id, updates, token)
+        except Exception as e:
+            print(f"⚠️  Supabase update failed: {e}")
+
+    async def progress_callback(agent_name, status, data=None):
+        await emit({
+            "agent": agent_name,
+            "status": status,
+            "data": str(data)[:500] if data else None,
+        })
+
+    try:
+        result = await run_research(query, progress_callback)
+    except asyncio.CancelledError:
+        save({"status": "cancelled"})
+        raise
+    except Exception as e:
+        await emit({"agent": "error", "status": "failed", "data": str(e)})
+        save({"status": "failed"})
+        return
+
+    await emit({
+        "agent": "complete",
+        "status": "done",
+        "report": result.get("report", ""),
+        "chart_data": result.get("chart_data"),
+        "task_id": task_id,
+    })
+    save({
+        "status": "completed",
+        "sub_tasks": result.get("sub_tasks"),
+        "sources": result.get("sources"),
+        "analysis": result.get("analysis"),
+        "report": result.get("report"),
+    })
 
 
 #Endpoints
@@ -78,69 +143,16 @@ async def start_research(
         raise HTTPException(status_code=400, detail="Research query cannot be empty")
 
     user, token = auth_data
-    user_id = user.id
-
-    # Try to log to Supabase (graceful fallback if not configured)
-    task_record = None
-    try:
-        from backend.supabase_client import log_research_task, update_research_task
-        task_record = log_research_task(request.query, user_id, token)
-    except Exception as e:
-        print(f"⚠️  Supabase logging skipped: {e}")
 
     async def event_generator():
         event_queue = asyncio.Queue()
 
-        async def progress_callback(agent_name, status, data=None):
-            await event_queue.put({
-                "agent": agent_name,
-                "status": status,
-                "data": str(data)[:500] if data else None,
-            })
-
         async def run_pipeline():
             try:
-                result = await run_research(request.query, progress_callback)
-                await event_queue.put({
-                    "agent": "complete",
-                    "status": "done",
-                    "report": result.get("report", ""),
-                    "chart_data": result.get("chart_data"),
-                    "task_id": task_record["id"] if task_record else None,
-                })
-
-                # Save to Supabase
-                if task_record:
-                    try:
-                        update_research_task(task_record["id"], {
-                            "status": "completed",
-                            "sub_tasks": result.get("sub_tasks"),
-                            "sources": result.get("sources"),
-                            "analysis": result.get("analysis"),
-                            "report": result.get("report"),
-                        }, token)
-                    except Exception as e:
-                        print(f"⚠️  Supabase update failed: {e}")
-
-            except Exception as e:
-                await event_queue.put({
-                    "agent": "error",
-                    "status": "failed",
-                    "data": str(e),
-                })
-
-                if task_record:
-                    try:
-                        update_research_task(task_record["id"], {
-                            "status": "failed",
-                        }, token)
-                    except Exception:
-                        pass
-
+                await execute_research(request.query, user.id, token, event_queue.put)
             finally:
                 await event_queue.put(None)
 
-        # Start pipeline in background
         asyncio.create_task(run_pipeline())
 
         # Yield events as they come
@@ -154,6 +166,67 @@ async def start_research(
             }
 
     return EventSourceResponse(event_generator())
+
+
+@app.websocket("/ws/research")
+async def research_socket(websocket: WebSocket):
+    """Two-way research channel.
+
+    Browsers can't set an Authorization header on a WebSocket, so the token
+    arrives in the first message:
+        client -> {"type": "start", "token": "...", "query": "..."}
+        server -> {"agent": ..., "status": ..., "data": ...}   (many)
+        client -> {"type": "cancel"}                           (any time)
+    """
+    await websocket.accept()
+
+    try:
+        start = await asyncio.wait_for(websocket.receive_json(), timeout=10)
+    except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
+        await websocket.close(code=1008, reason="Expected a start message")
+        return
+
+    query = (start.get("query") or "").strip()
+    if start.get("type") != "start" or not query:
+        await websocket.close(code=1008, reason="Expected {type: start, token, query}")
+        return
+
+    try:
+        user = verify_token(start.get("token") or "")
+    except HTTPException:
+        await websocket.close(code=1008, reason="Invalid auth token")
+        return
+    token = start["token"]
+
+    run = asyncio.create_task(
+        execute_research(query, user.id, token, websocket.send_json)
+    )
+
+    async def listen_for_cancel():
+        while True:
+            message = await websocket.receive_json()
+            if message.get("type") == "cancel":
+                return
+
+    listener = asyncio.create_task(listen_for_cancel())
+    done, _ = await asyncio.wait({run, listener}, return_when=asyncio.FIRST_COMPLETED)
+
+    if listener in done:
+        # The client cancelled, or the socket dropped (receive raised).
+        # Note: the agent step that is already running in a thread finishes,
+        # but no later step starts.
+        run.cancel()
+        try:
+            await websocket.send_json({"agent": "run", "status": "cancelled"})
+        except Exception:
+            pass
+    else:
+        listener.cancel()
+
+    try:
+        await websocket.close()
+    except Exception:
+        pass
 
 
 @app.get("/api/history")
