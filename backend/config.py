@@ -49,34 +49,46 @@ ALLOWED_ORIGINS = [
 # Providers retire models (Groq dropped llama-3.3-70b-versatile), so the model is
 # configurable. The leading "openai/" selects CrewAI's provider; the rest is
 # Groq's model id. List what your key can use: GET {GROQ_BASE_URL}/models
-GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-LLM_MODEL_NAME = f"openai/{GROQ_MODEL}"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
-_llm_instance = None
+# Model routing: each Groq model has its own free daily token quota, so routine
+# steps use a smaller model and only the final report uses the large one.
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")           # writer
+GROQ_MODEL_FAST = os.getenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b")  # planner, search, analyzer
+ROLE_MODELS = {
+    "planner": GROQ_MODEL_FAST,
+    "search": GROQ_MODEL_FAST,
+    "analyzer": GROQ_MODEL_FAST,
+    "writer": GROQ_MODEL,
+}
 
-def get_llm():
+_llm_instances = {}
+
+def get_llm(role: str = "writer"):
     """
-    Returns a shared LLM instance.
+    Returns a shared LLM instance for an agent role.
     WHY lazy init: Importing and creating the LLM at module load time
     would crash if GROQ_API_KEY isn't set. Lazy init defers the crash
     to when the LLM is actually needed.
     """
-    global _llm_instance
-    if _llm_instance is None:
+    model = ROLE_MODELS.get(role, GROQ_MODEL)
+    if model not in _llm_instances:
         if not GROQ_API_KEY:
             raise ValueError(
                 "GROQ_API_KEY must be set in .env file. "
                 "Get it free at https://console.groq.com"
             )
         from crewai import LLM
-        _llm_instance = LLM(
-            model=LLM_MODEL_NAME,
+        _llm_instances[model] = LLM(
+            model=f"openai/{model}",
             api_key=GROQ_API_KEY,
             base_url=GROQ_BASE_URL,
             temperature=0.7,
+            # Rate limits are handled in crew.py (short waits retried, daily
+            # limits reported), so the client shouldn't retry on its own.
+            max_retries=0,
         )
-    return _llm_instance
+    return _llm_instances[model]
 
 # ─── Supabase Client ───────────────────────────────────────
 # WHY lazy initialization:

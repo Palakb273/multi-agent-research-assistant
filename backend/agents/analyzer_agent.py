@@ -20,7 +20,7 @@ def create_analyzer_agent():
         ),
         verbose=True,
         allow_delegation=False,
-        llm=get_llm(),
+        llm=get_llm("analyzer"),
     )
 
 

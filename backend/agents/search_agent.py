@@ -22,7 +22,7 @@ def create_search_agent():
         ),
         verbose=True,
         allow_delegation=False,
-        llm=get_llm(),
+        llm=get_llm("search"),
         tools=[WebSearchTool()],
         max_iter=6,  # one search per sub-task plus a final answer; keeps the prompt under free-tier token limits
     )
