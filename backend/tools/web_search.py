@@ -32,7 +32,7 @@ def _search_tavily(query: str) -> list[dict]:
 def _search_duckduckgo(query: str) -> list[dict]:
     from ddgs import DDGS
 
-    results = DDGS().text(query, max_results=MAX_RESULTS)
+    results = DDGS(timeout=10).text(query, max_results=MAX_RESULTS)
     return [
         {"title": r.get("title", ""), "url": r.get("href", ""), "content": r.get("body", "")}
         for r in results
