@@ -1,44 +1,11 @@
 from crewai import Agent, Task
-from backend.config import get_llm, TAVILY_API_KEY
-
-# WHY we import TavilySearchResults from langchain:
-# CrewAI integrates seamlessly with LangChain tools. Tavily's LangChain
-# integration is well-tested and returns structured results that CrewAI
-# can pass between agents automatically.
-try:
-    from langchain_community.tools.tavily_search import TavilySearchResults
-    TAVILY_AVAILABLE = True
-except ImportError:
-    TAVILY_AVAILABLE = False
-
-
-def _get_search_tools():
-    """
-    Returns the list of tools available to the Search Agent.
-
-    WHY conditional tool loading:
-    If the user hasn't installed langchain-community or doesn't have a
-    Tavily API key, we still want the agent to work — it'll just use the
-    LLM's training knowledge instead of live web results.
-    """
-    tools = []
-    if TAVILY_AVAILABLE and TAVILY_API_KEY:
-        tavily_tool = TavilySearchResults(
-            max_results=5,  # WHY 5: Balance between coverage and speed/cost
-            # Each result includes title, URL, and content snippet
-        )
-        tools.append(tavily_tool)
-    return tools
+from backend.config import get_llm
+from backend.tools.web_search import WebSearchTool
 
 
 def create_search_agent():
-    """
-    Creates and returns the Search Agent.
-
-    WHY these parameters:
-    - tools: Tavily search tool gives this agent the ability to search the web
-    - max_iter: Limit iterations to prevent runaway searches (cost control)
-    """
+    # The search tool is always attached. If no provider works, the tool raises
+    # instead of letting the agent quietly answer from model memory.
     return Agent(
         role="Research Search Specialist",
         goal=(
@@ -56,8 +23,8 @@ def create_search_agent():
         verbose=True,
         allow_delegation=False,
         llm=get_llm(),
-        tools=_get_search_tools(),
-        max_iter=15,  # WHY 15: Enough for 3-5 sub-tasks × 2-3 searches each
+        tools=[WebSearchTool()],
+        max_iter=6,  # one search per sub-task plus a final answer; keeps the prompt under free-tier token limits
     )
 
 
