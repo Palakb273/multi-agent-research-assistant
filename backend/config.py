@@ -36,19 +36,28 @@ TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
+ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+    if o.strip()
+]
+
 # ─── LLM Configuration ─────────────────────────────────────
-# WHY ChatGroq directly (not a string):
-# CrewAI's string-based LLM config (e.g., "groq/llama-3.3-70b-versatile")
-# requires the `litellm` package. Instead, we use langchain-groq's ChatGroq
-# directly, which is already installed and works natively with CrewAI.
-# Groq's LPU inference is EXTREMELY fast — 10-30x faster than GPU-based hosting.
-LLM_MODEL_NAME = "llama-3.3-70b-versatile"
+# CrewAI 1.x only accepts its own LLM class (LangChain chat models are rejected)
+# and has no native Groq provider. Groq's API is OpenAI-compatible, so we use
+# CrewAI's OpenAI provider pointed at Groq's base URL.
+# Providers retire models (Groq dropped llama-3.3-70b-versatile), so the model is
+# configurable. The leading "openai/" selects CrewAI's provider; the rest is
+# Groq's model id. List what your key can use: GET {GROQ_BASE_URL}/models
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+LLM_MODEL_NAME = f"openai/{GROQ_MODEL}"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
 _llm_instance = None
 
 def get_llm():
     """
-    Returns a singleton ChatGroq LLM instance.
+    Returns a shared LLM instance.
     WHY lazy init: Importing and creating the LLM at module load time
     would crash if GROQ_API_KEY isn't set. Lazy init defers the crash
     to when the LLM is actually needed.
@@ -60,10 +69,11 @@ def get_llm():
                 "GROQ_API_KEY must be set in .env file. "
                 "Get it free at https://console.groq.com"
             )
-        from langchain_groq import ChatGroq
-        _llm_instance = ChatGroq(
+        from crewai import LLM
+        _llm_instance = LLM(
             model=LLM_MODEL_NAME,
             api_key=GROQ_API_KEY,
+            base_url=GROQ_BASE_URL,
             temperature=0.7,
         )
     return _llm_instance
