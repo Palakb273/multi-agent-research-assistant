@@ -10,6 +10,13 @@ import { supabase } from './lib/supabase'
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
+const freshAgentStates = () => ({
+    planner: { status: 'waiting', message: '' },
+    search: { status: 'waiting', message: '' },
+    analyzer: { status: 'waiting', message: '' },
+    writer: { status: 'waiting', message: '' },
+})
+
 function App() {
     // ─── Auth State ───────────────────────────────────────
     const [session, setSession] = useState(null)
@@ -24,14 +31,33 @@ function App() {
     const [selectedTaskId, setSelectedTaskId] = useState(null)
     const [error, setError] = useState(null)
     const [copyToast, setCopyToast] = useState(false)
-    const socketRef = useRef(null)
 
-    const [agentStates, setAgentStates] = useState({
-        planner: { status: 'waiting', message: '' },
-        search: { status: 'waiting', message: '' },
-        analyzer: { status: 'waiting', message: '' },
-        writer: { status: 'waiting', message: '' },
-    })
+    const [runs, setRuns] = useState({})
+    const [viewRunKey, setViewRunKey] = useState(null)
+    const socketsRef = useRef({})
+    // Socket callbacks outlive renders, so they read the viewed run through a ref.
+    const viewRunKeyRef = useRef(null)
+    viewRunKeyRef.current = screen === 'run' ? viewRunKey : null
+
+    const activeRunCount = Object.values(runs).filter(r => r.status === 'running').length
+
+    const AGENT_LABELS = { planner: 'Planner', search: 'Search', analyzer: 'Analyzer', writer: 'Writer' }
+    const liveRuns = Object.entries(runs)
+        .filter(([, r]) => r.status === 'running')
+        .map(([key, r]) => {
+            const active = Object.entries(r.agentStates).find(([, a]) => a.status === 'active')
+            return { key, query: r.query, stage: active ? `${AGENT_LABELS[active[0]]} working…` : 'Starting…' }
+        })
+
+    // Leaving the page closes the sockets, which cancels the runs on the server.
+    useEffect(() => {
+        if (activeRunCount === 0) return
+        const warn = (e) => { e.preventDefault(); e.returnValue = '' }
+        window.addEventListener('beforeunload', warn)
+        return () => window.removeEventListener('beforeunload', warn)
+    }, [activeRunCount])
+
+    useEffect(() => () => Object.values(socketsRef.current).forEach(ws => ws.close()), [])
 
     // ─── Auth Initialization ──────────────────────────────
     useEffect(() => {
@@ -48,6 +74,9 @@ function App() {
             setSession(session)
             // If user logs out, clear their data from screen
             if (!session) {
+                Object.values(socketsRef.current).forEach(ws => ws.close())
+                socketsRef.current = {}
+                setRuns({})
                 setHistory([])
                 setScreen('input')
                 setReport('')
@@ -85,32 +114,49 @@ function App() {
         }
     }, [session, fetchHistory])
 
-    // ─── Start Research ───────────────────────────────────
+    // ─── Live Runs ────────────────────────────────────────
+    // Several research runs can be active at once. Each has its own WebSocket
+    // and state, keyed by a client-side id; `viewRunKey` is the one on screen.
+    const updateRun = (key, changes) =>
+        setRuns(prev => (prev[key] ? { ...prev, [key]: { ...prev[key], ...changes } } : prev))
+
+    const removeRun = (key) => {
+        delete socketsRef.current[key]
+        setRuns(prev => {
+            const next = { ...prev }
+            delete next[key]
+            return next
+        })
+    }
+
     const startResearch = async (researchQuery) => {
         if (!session) return;
 
-        setQuery(researchQuery)
-        setScreen('progress')
+        const key = crypto.randomUUID()
+        setRuns(prev => ({
+            ...prev,
+            [key]: {
+                query: researchQuery,
+                status: 'running',
+                taskId: null,
+                agentStates: freshAgentStates(),
+                report: '',
+                chartData: null,
+            },
+        }))
         setError(null)
-        setReport('')
-        setChartData(null)
-
-        setAgentStates({
-            planner: { status: 'waiting', message: '' },
-            search: { status: 'waiting', message: '' },
-            analyzer: { status: 'waiting', message: '' },
-            writer: { status: 'waiting', message: '' },
-        })
+        setViewRunKey(key)
+        setSelectedTaskId(null)
+        setScreen('run')
 
         // http://host -> ws://host, https://host -> wss://host
         const ws = new WebSocket(`${API_BASE.replace(/^http/, 'ws')}/ws/research`)
-        socketRef.current = ws
+        socketsRef.current[key] = ws
         let finished = false
 
         ws.onopen = () => {
             // Browsers can't send headers on a WebSocket, so the token goes in the first message.
             ws.send(JSON.stringify({ type: 'start', token: session.access_token, query: researchQuery }))
-            setTimeout(fetchHistory, 1000) // show the in-progress task in the sidebar
         }
 
         ws.onmessage = (msg) => {
@@ -119,58 +165,84 @@ function App() {
             if (event.agent === 'complete' || event.agent === 'error' || event.status === 'cancelled') {
                 finished = true
             }
-            handleEvent(event)
+            handleEvent(key, event)
         }
 
         ws.onclose = (e) => {
-            socketRef.current = null
-            if (!finished) {
-                setError(e.reason || 'Connection to the server was lost')
-                setScreen('input')
-            }
+            delete socketsRef.current[key]
+            if (!finished) failRun(key, e.reason || 'Connection to the server was lost')
         }
     }
 
-    const cancelResearch = () => {
-        const ws = socketRef.current
+    const cancelResearch = (key) => {
+        const ws = socketsRef.current[key]
         if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'cancel' }))
         }
     }
 
-    const handleEvent = (event) => {
+    // A failed or cancelled run leaves the live list; if it was on screen,
+    // go back to the input with the message.
+    const failRun = (key, message) => {
+        removeRun(key)
+        fetchHistory()
+        if (viewRunKeyRef.current === key) {
+            setError(message)
+            setScreen('input')
+        }
+    }
+
+    const handleEvent = (key, event) => {
         const { agent, status, data, report: eventReport, chart_data: eventChartData, task_id } = event
 
-        if (status === 'cancelled') {
-            setError('Research cancelled')
-            setScreen('input')
-            fetchHistory()
+        if (agent === 'run' && status === 'started') {
+            updateRun(key, { taskId: task_id })
+            fetchHistory() // show the in-progress row in the sidebar
             return
         }
 
-        if (agent === 'complete' && status === 'done') {
-            setReport(eventReport || '')
-            setChartData(eventChartData || null)
-            setSelectedTaskId(task_id)
-            setScreen('report')
-            fetchHistory()
+        if (status === 'cancelled') {
+            failRun(key, 'Research cancelled')
             return
         }
 
         if (agent === 'error') {
-            setError(data || 'An unknown error occurred')
-            setScreen('input')
+            failRun(key, data || 'An unknown error occurred')
             return
         }
 
-        setAgentStates(prev => ({
-            ...prev,
-            [agent]: { status, message: data || '' },
-        }))
+        if (agent === 'complete' && status === 'done') {
+            updateRun(key, {
+                status: 'done',
+                report: eventReport || '',
+                chartData: eventChartData || null,
+                taskId: task_id,
+            })
+            fetchHistory()
+            return
+        }
+
+        setRuns(prev => {
+            const run = prev[key]
+            if (!run) return prev
+            return {
+                ...prev,
+                [key]: { ...run, agentStates: { ...run.agentStates, [agent]: { status, message: data || '' } } },
+            }
+        })
     }
 
     const loadHistoryItem = async (taskId) => {
         if (!session) return;
+
+        // A run started in this tab: show its live view instead of the saved row.
+        const liveKey = Object.keys(runs).find(k => runs[k].taskId === taskId)
+        if (liveKey) {
+            setViewRunKey(liveKey)
+            setSelectedTaskId(taskId)
+            setScreen('run')
+            return
+        }
 
         try {
             const res = await fetch(`${API_BASE}/api/research/${taskId}`, {
@@ -217,8 +289,12 @@ function App() {
         setSelectedTaskId(null)
     }
 
-    const copyReport = () => {
-        navigator.clipboard.writeText(report)
+    const viewedRun = screen === 'run' ? runs[viewRunKey] : null
+
+    const copyReport = () => copyText(report)
+
+    const copyText = (text) => {
+        navigator.clipboard.writeText(text)
         setCopyToast(true)
         setTimeout(() => setCopyToast(false), 2000)
     }
@@ -255,6 +331,9 @@ function App() {
             </div>
 
             <HistorySidebar
+                liveRuns={liveRuns}
+                activeLiveKey={screen === 'run' ? viewRunKey : null}
+                onSelectLive={(key) => { setViewRunKey(key); setSelectedTaskId(runs[key]?.taskId || null); setScreen('run') }}
                 history={history}
                 activeId={selectedTaskId}
                 onSelect={loadHistoryItem}
@@ -274,11 +353,21 @@ function App() {
                     </>
                 )}
 
-                {screen === 'progress' && (
+                {screen === 'run' && viewedRun && viewedRun.status === 'running' && (
                     <AgentProgress
-                        query={query}
-                        agentStates={agentStates}
-                        onCancel={cancelResearch}
+                        query={viewedRun.query}
+                        agentStates={viewedRun.agentStates}
+                        onCancel={() => cancelResearch(viewRunKey)}
+                    />
+                )}
+
+                {screen === 'run' && viewedRun && viewedRun.status === 'done' && (
+                    <ReportViewer
+                        report={viewedRun.report}
+                        query={viewedRun.query}
+                        chartData={viewedRun.chartData}
+                        onNewResearch={startNew}
+                        onCopy={() => copyText(viewedRun.report)}
                     />
                 )}
 

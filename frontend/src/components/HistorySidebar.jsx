@@ -6,7 +6,7 @@
  * list of all research sessions stored in Supabase.
  */
 
-function HistorySidebar({ history, activeId, onSelect, onNewResearch, userEmail, onLogout }) {
+function HistorySidebar({ liveRuns = [], activeLiveKey, onSelectLive, history, activeId, onSelect, onNewResearch, userEmail, onLogout }) {
     const formatDate = (dateStr) => {
         try {
             const date = new Date(dateStr)
@@ -49,6 +49,25 @@ function HistorySidebar({ history, activeId, onSelect, onNewResearch, userEmail,
                 </button>
 
                 {/* History Section */}
+                {liveRuns.length > 0 && (
+                    <>
+                        <div className="sidebar-section-title">Running now</div>
+                        {liveRuns.map((run) => (
+                            <div
+                                key={run.key}
+                                className={`history-item live-run ${run.key === activeLiveKey ? 'active' : ''}`}
+                                onClick={() => onSelectLive(run.key)}
+                            >
+                                <span className="spinner live-spinner" />
+                                <div className="history-text">
+                                    <div className="history-query">{run.query}</div>
+                                    <div className="history-date">{run.stage}</div>
+                                </div>
+                            </div>
+                        ))}
+                    </>
+                )}
+
                 <div className="sidebar-section-title">Recent Research</div>
 
                 {history.length === 0 ? (

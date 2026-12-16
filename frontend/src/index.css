@@ -1274,3 +1274,24 @@ a:hover {
     display: block;
     width: auto;
 }
+
+.history-status.cancelled {
+  background: var(--text-muted, #888);
+}
+
+.running-count {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  background: var(--accent-yellow);
+  color: #111;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.live-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}

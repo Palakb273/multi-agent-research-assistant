@@ -90,6 +90,9 @@ async def execute_research(query, user_id, token, emit):
         print(f"⚠️  Supabase logging skipped: {e}")
     task_id = task_record["id"] if task_record else None
 
+    # Sent first so the client can link this live run to its history row.
+    await emit({"agent": "run", "status": "started", "task_id": task_id})
+
     def save(updates):
         if not task_id:
             return
