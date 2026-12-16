@@ -1,0 +1,108 @@
+"""Benchmark the research pipeline on a fixed question set.
+
+Records, per question: latency of each agent and in total, token usage,
+how many distinct source URLs were found, report length, and errors.
+These are the "before" numbers that later upgrades are compared against.
+
+Usage:
+    python -m evals.run_baseline                 # all questions
+    python -m evals.run_baseline --limit 3       # quick smoke run
+    python -m evals.run_baseline --out evals/results/after_langgraph.json
+"""
+
+import argparse
+import asyncio
+import json
+import re
+import statistics
+import time
+from datetime import datetime
+from pathlib import Path
+
+from backend.crew import run_research
+
+URL_RE = re.compile(r"https?://[^\s)\]|>\"']+")
+QUESTIONS = Path(__file__).parent / "questions.json"
+
+
+async def run_one(question: dict) -> dict:
+    stage_started = {}
+    stage_seconds = {}
+
+    async def on_progress(agent, status, data=None):
+        now = time.perf_counter()
+        if status == "active":
+            stage_started[agent] = now
+        elif status == "done" and agent in stage_started:
+            stage_seconds[agent] = round(now - stage_started[agent], 2)
+
+    started = time.perf_counter()
+    row = {"id": question["id"], "query": question["query"]}
+    try:
+        result = await run_research(question["query"], on_progress)
+        urls = set(URL_RE.findall(result.get("sources", "")))
+        row.update(
+            ok=True,
+            stage_seconds=stage_seconds,
+            source_urls=len(urls),
+            report_words=len(result.get("report", "").split()),
+            has_chart_data=bool(result.get("chart_data")),
+            token_usage=result.get("token_usage"),
+        )
+    except Exception as e:
+        row.update(ok=False, error=f"{type(e).__name__}: {e}", stage_seconds=stage_seconds)
+    row["total_seconds"] = round(time.perf_counter() - started, 2)
+    return row
+
+
+def summarise(rows: list[dict]) -> dict:
+    ok = [r for r in rows if r["ok"]]
+    if not ok:
+        return {"runs": len(rows), "succeeded": 0}
+    latencies = sorted(r["total_seconds"] for r in ok)
+    p95_index = max(0, round(0.95 * len(latencies)) - 1)
+    return {
+        "runs": len(rows),
+        "succeeded": len(ok),
+        "latency_p50_s": round(statistics.median(latencies), 1),
+        "latency_p95_s": round(latencies[p95_index], 1),
+        "avg_total_tokens": round(statistics.mean(r["token_usage"]["total_tokens"] for r in ok)),
+        "avg_source_urls": round(statistics.mean(r["source_urls"] for r in ok), 1),
+        "runs_with_zero_sources": sum(1 for r in ok if r["source_urls"] == 0),
+        "avg_report_words": round(statistics.mean(r["report_words"] for r in ok)),
+        "chart_data_rate": round(sum(r["has_chart_data"] for r in ok) / len(ok), 2),
+    }
+
+
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--out", default="evals/results/baseline.json")
+    parser.add_argument("--pause", type=float, default=20.0,
+                        help="seconds between questions, to stay under free-tier rate limits")
+    args = parser.parse_args()
+
+    questions = json.loads(QUESTIONS.read_text(encoding="utf-8"))[: args.limit]
+    rows = []
+    for i, q in enumerate(questions, 1):
+        print(f"[{i}/{len(questions)}] {q['query']}")
+        row = await run_one(q)
+        rows.append(row)
+        status = "ok" if row["ok"] else "FAILED " + row["error"][:120]
+        print(f"    {status} in {row['total_seconds']}s")
+        if i < len(questions):
+            await asyncio.sleep(args.pause)
+
+    summary = summarise(rows)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(
+        {"ran_at": datetime.now().isoformat(timespec="seconds"), "summary": summary, "runs": rows},
+        indent=2,
+    ), encoding="utf-8")
+    print("\nSummary:", json.dumps(summary, indent=2))
+    print(f"Saved to {out}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

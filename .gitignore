@@ -27,3 +27,6 @@ frontend/.vite/
 # OS
 .DS_Store
 Thumbs.db
+
+# Eval run outputs (local)
+evals/results/smoke.*

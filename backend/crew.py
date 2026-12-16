@@ -15,7 +15,12 @@ async def run_research(query, progress_callback=None):
         if progress_callback:
             await progress_callback(agent_name, status, data)
 
-    results = {}
+    results = {"token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}
+
+    def add_usage(crew_output):
+        usage = getattr(crew_output, "token_usage", None)
+        for key in results["token_usage"]:
+            results["token_usage"][key] += getattr(usage, key, 0) or 0
 
     try:
         # ═══════════════════════════════════════════
@@ -44,6 +49,7 @@ async def run_research(query, progress_callback=None):
         # pool prevents it from blocking FastAPI's event loop, which would
         # freeze all other requests.
         planner_result = await asyncio.to_thread(planner_crew.kickoff)
+        add_usage(planner_result)
         results["sub_tasks"] = str(planner_result)
 
         await notify("planner", "done", results["sub_tasks"])
@@ -67,6 +73,7 @@ async def run_research(query, progress_callback=None):
         )
 
         search_result = await asyncio.to_thread(search_crew.kickoff)
+        add_usage(search_result)
         results["sources"] = str(search_result)
 
         await notify("search", "done", results["sources"])
@@ -90,6 +97,7 @@ async def run_research(query, progress_callback=None):
         )
 
         analyzer_result = await asyncio.to_thread(analyzer_crew.kickoff)
+        add_usage(analyzer_result)
         results["analysis"] = str(analyzer_result)
 
         # Attempt to parse Visualization Data as JSON
@@ -125,6 +133,7 @@ async def run_research(query, progress_callback=None):
         )
 
         writer_result = await asyncio.to_thread(writer_crew.kickoff)
+        add_usage(writer_result)
         results["report"] = str(writer_result)
 
         await notify("writer", "done", results["report"])

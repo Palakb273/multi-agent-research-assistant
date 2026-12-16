@@ -1,0 +1,22 @@
+[
+  {"id": "q01", "domain": "technology", "query": "What are the main approaches to reducing hallucinations in large language models?"},
+  {"id": "q02", "domain": "technology", "query": "How do vector databases differ from traditional relational databases?"},
+  {"id": "q03", "domain": "technology", "query": "What is the current state of quantum computing error correction?"},
+  {"id": "q04", "domain": "technology", "query": "Compare WebAssembly and JavaScript for performance-critical web applications."},
+  {"id": "q05", "domain": "technology", "query": "What are the security risks of AI agents that browse the web?"},
+  {"id": "q06", "domain": "business", "query": "How is India's UPI payment system changing digital payments globally?"},
+  {"id": "q07", "domain": "business", "query": "What factors drive the growth of quick-commerce companies in India?"},
+  {"id": "q08", "domain": "business", "query": "What are the economics of electric vehicle battery recycling?"},
+  {"id": "q09", "domain": "business", "query": "How are companies measuring ROI from generative AI adoption?"},
+  {"id": "q10", "domain": "business", "query": "What is the outlook for the semiconductor supply chain after 2024?"},
+  {"id": "q11", "domain": "science", "query": "What is known about the health effects of microplastics in humans?"},
+  {"id": "q12", "domain": "science", "query": "How do mRNA vaccines work and what diseases are they being developed for?"},
+  {"id": "q13", "domain": "science", "query": "What are the leading approaches to carbon capture and how effective are they?"},
+  {"id": "q14", "domain": "science", "query": "What has the James Webb Space Telescope revealed about early galaxies?"},
+  {"id": "q15", "domain": "science", "query": "How does CRISPR gene editing work and what are its current clinical uses?"},
+  {"id": "q16", "domain": "policy", "query": "What are the key provisions of the EU AI Act?"},
+  {"id": "q17", "domain": "policy", "query": "How do different countries regulate cryptocurrency?"},
+  {"id": "q18", "domain": "policy", "query": "What does India's Digital Personal Data Protection Act require of companies?"},
+  {"id": "q19", "domain": "education", "query": "What does research say about the effectiveness of AI tutors for students?"},
+  {"id": "q20", "domain": "education", "query": "How is remote work affecting productivity according to recent studies?"}
+]
