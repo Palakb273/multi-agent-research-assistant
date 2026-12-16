@@ -30,8 +30,8 @@ CREATE TABLE IF NOT EXISTS research_tasks (
     -- The user's original research question
     query TEXT NOT NULL,
     
-    -- Pipeline status: pending, in_progress, completed, failed
-    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'failed')),
+    -- Pipeline status: pending, in_progress, completed, failed, cancelled
+    status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed', 'failed', 'cancelled')),
     
     -- Planner Agent output: list of sub-tasks (JSONB for flexibility)
     sub_tasks JSONB,
