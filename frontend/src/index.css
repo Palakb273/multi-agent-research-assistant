@@ -1295,3 +1295,9 @@ a:hover {
   height: 14px;
   flex: none;
 }
+
+/* Citation the verifier could not match to its source */
+.citation-sup.unsupported a {
+  color: #d97706;
+  text-decoration: underline dotted;
+}

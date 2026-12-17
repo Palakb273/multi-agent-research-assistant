@@ -11,6 +11,10 @@ from backend.config import get_llm, GROQ_MODEL_FAST
 
 from backend.agents.planner_agent import create_planner_agent, create_planner_task
 from backend.tools.parallel_search import fan_out_search
+from backend.tools.citations import (
+    MAX_CLAIMS, VERIFY_BATCH, apply_verdicts, create_verifier_agent, create_verify_task,
+    extract_claims, parse_verdicts, strip_own_references,
+)
 from backend.agents.analyzer_agent import create_analyzer_agent, create_analyzer_task, create_chart_task
 from backend.agents.writer_agent import create_writer_agent, create_writer_task
 
@@ -183,10 +187,38 @@ async def run_research(query, progress_callback=None, cancel_event: threading.Ev
         await notify("analyzer", "done", results["analysis"])
 
         writer = create_writer_agent()
-        results["report"] = str(await step(
+        # Titles alone made the writer guess which number fits a claim; a short
+        # excerpt shows what each source actually says.
+        source_index = "\n".join(f"[{x['id']}] {x['title']}: {x['content'][:220]}" for x in sources)
+        draft = strip_own_references(str(await step(
             "writer", "Writing your research report...",
-            writer, create_writer_task(writer, query, results["analysis"]),
-        ))
+            writer, create_writer_task(writer, query, results["analysis"], source_index),
+        )))
+
+        # Grounded citations: check each cited sentence against its source.
+        claims = extract_claims(draft)[:MAX_CLAIMS]
+        verdicts = None
+        if claims:
+            await notify("writer", "active", f"Checking {len(claims)} citations against their sources...")
+            try:
+                # Batches keep each prompt small and each answer short: with 25
+                # claims at once the model ran out of output room mid-list.
+                by_id = {x["id"]: x for x in sources}
+                verdicts = {}
+                for i in range(0, len(claims), VERIFY_BATCH):
+                    batch = claims[i:i + VERIFY_BATCH]
+                    verifier = create_verifier_agent()
+                    out = await step(
+                        "writer", f"Checking citations {i + 1}-{i + len(batch)} of {len(claims)}...",
+                        verifier, create_verify_task(verifier, batch, by_id),
+                    )
+                    verdicts.update(parse_verdicts(str(out)))
+            except (RunCancelled, asyncio.CancelledError):
+                raise
+            except Exception as e:
+                # Verification is a quality check: never lose the report over it.
+                print(f"⚠️ Citation check failed: {e}")
+        results["report"], results["citation_check"] = apply_verdicts(draft, claims, verdicts, sources)
         await notify("writer", "done", results["report"])
 
         return results

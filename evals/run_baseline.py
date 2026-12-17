@@ -48,11 +48,19 @@ async def run_one(question: dict) -> dict:
             report_words=len(result.get("report", "").split()),
             has_chart_data=bool(result.get("chart_data")),
             token_usage=result.get("token_usage"),
+            citation_check=result.get("citation_check"),
         )
     except Exception as e:
         row.update(ok=False, error=f"{type(e).__name__}: {e}", stage_seconds=stage_seconds)
     row["total_seconds"] = round(time.perf_counter() - started, 2)
     return row
+
+
+def _citation_precision(runs):
+    checked = [r["citation_check"] for r in runs if r.get("citation_check")]
+    sup = sum(c["supported"] for c in checked)
+    total = sup + sum(c["unsupported"] for c in checked)
+    return round(sup / total, 2) if total else None
 
 
 def summarise(rows: list[dict]) -> dict:
@@ -71,6 +79,8 @@ def summarise(rows: list[dict]) -> dict:
         "runs_with_zero_sources": sum(1 for r in ok if r["source_urls"] == 0),
         "avg_report_words": round(statistics.mean(r["report_words"] for r in ok)),
         "chart_data_rate": round(sum(r["has_chart_data"] for r in ok) / len(ok), 2),
+        # Share of cited sentences the verifier found supported by their source.
+        "citation_precision": _citation_precision(ok),
     }
 
 

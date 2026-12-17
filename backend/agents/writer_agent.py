@@ -32,7 +32,7 @@ def create_writer_agent():
     )
 
 
-def create_writer_task(agent, research_query, analysis_output):
+def create_writer_task(agent, research_query, analysis_output, source_index):
     """
     Creates the writing task based on the analysis.
 
@@ -52,18 +52,21 @@ def create_writer_task(agent, research_query, analysis_output):
             f"Write a comprehensive research report based on the following analysis:\n\n"
             f"Original Research Question: {research_query}\n\n"
             f"Analysis:\n{analysis_output}\n\n"
+            f"Sources you may cite (use ONLY these numbers):\n{source_index}\n\n"
             f"Your report should follow this structure:\n"
             f"1. **Title**: A compelling, descriptive title\n"
             f"2. **Executive Summary**: A 2-3 paragraph overview of the key findings\n"
             f"3. **Introduction**: Context and importance of the research topic\n"
             f"4. **Detailed Findings**: Separate sections for each major finding/theme, "
-            f"   with supporting evidence and analysis. Add inline citation numbers like [1], [2] next to claims.\n"
-            f"5. **Key Takeaways**: Bullet points of the most important conclusions\n"
-            f"6. **References**: A numbered list matching your inline citations, e.g. `[1] Source Title — Source URL`\n\n"
+            f"   with supporting evidence and analysis.\n"
+            f"5. **Key Takeaways**: Bullet points of the most important conclusions\n\n"
+            f"Citations: put the source number in brackets, e.g. [3], at the end of every "
+            f"sentence that states a fact, statistic or finding. Cite only numbers from the "
+            f"source list above, and only when that source says it. Do NOT write a References "
+            f"section; it is added automatically from the real sources.\n\n"
             f"Use proper Markdown formatting: headers (##), bullet points, bold text, "
             f"and blockquotes for important quotes. Make the report engaging and "
-            f"accessible to a general audience while maintaining academic rigor. "
-            f"Crucially, YOU MUST INCLUDE INLINE CITATION NUMBERS e.g. [1] THROUGHOUT THE TEXT."
+            f"accessible to a general audience while maintaining academic rigor."
         ),
         expected_output=(
             "A complete Markdown research report with:\n"
@@ -72,7 +75,7 @@ def create_writer_task(agent, research_query, analysis_output):
             "- Introduction with context\n"
             "- 3-5 detailed finding sections (## headings) WITH inline citations e.g. [1], [2]\n"
             "- Key Takeaways as bullet points\n"
-            "- ## References section with numbered sources\n"
+            "- No References section\n"
             "- Proper Markdown formatting throughout\n"
             "- Approximately 1500-2500 words"
         ),

@@ -101,20 +101,20 @@ function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null }
         }
     };
 
-    // Custom renderers
+    // Citations arrive as links like [[3]](url "Checked against source").
+    // Render them as superscripts; the backend's verifier sets the title.
     const components = {
-        // Look for text like [1] and style it
-        text: (props) => {
-            // react-markdown doesn't easily let us override text nodes directly this way in newer versions without rehype,
-            // so we'll just rely on CSS and standard formatting.
-            return props.children;
-        },
         a: ({ node, ...props }) => {
-            // Find citation links if LLM generated them
-            if (props.children && typeof props.children[0] === 'string' && props.children[0].match(/^\[\d+\]$/)) {
-                return <sup className="citation-sup"><a {...props}>{props.children}</a></sup>
+            const label = Array.isArray(props.children) ? props.children.join('') : props.children
+            if (typeof label === 'string' && /^\[\d+\]$/.test(label)) {
+                const unsupported = props.title === 'Not supported by this source'
+                return (
+                    <sup className={`citation-sup${unsupported ? ' unsupported' : ''}`}>
+                        <a {...props} target="_blank" rel="noreferrer">{label}</a>
+                    </sup>
+                )
             }
-            return <a {...props} />
+            return <a {...props} target="_blank" rel="noreferrer" />
         }
     }
 
