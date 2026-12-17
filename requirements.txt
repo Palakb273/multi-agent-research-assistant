@@ -3,6 +3,7 @@
 
 # Agent orchestration
 crewai==1.15.52
+langgraph==1.3.4
 
 # Search (Tavily first, DuckDuckGo as a free no-key fallback)
 tavily-python==0.8.5
