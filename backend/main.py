@@ -127,8 +127,9 @@ async def execute_research(query, user_id, token, emit):
     })
     save({
         "status": "completed",
-        "sub_tasks": result.get("sub_tasks"),
-        "sources": result.get("sources"),
+        # Stored as real JSON (JSONB columns), not as text blobs.
+        "sub_tasks": result.get("plan"),
+        "sources": result.get("source_list"),
         "analysis": result.get("analysis"),
         "report": result.get("report"),
     })

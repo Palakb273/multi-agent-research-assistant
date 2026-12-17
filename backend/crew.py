@@ -1,4 +1,4 @@
-import json
+﻿import json
 import asyncio
 import re
 import threading
@@ -10,8 +10,8 @@ from crewai.hooks.llm_hooks import register_before_llm_call_hook
 from backend.config import get_llm, GROQ_MODEL_FAST
 
 from backend.agents.planner_agent import create_planner_agent, create_planner_task
-from backend.agents.search_agent import create_search_agent, create_search_task
-from backend.agents.analyzer_agent import create_analyzer_agent, create_analyzer_task
+from backend.tools.parallel_search import fan_out_search
+from backend.agents.analyzer_agent import create_analyzer_agent, create_analyzer_task, create_chart_task
 from backend.agents.writer_agent import create_writer_agent, create_writer_task
 
 
@@ -25,7 +25,7 @@ class RateLimitExhausted(Exception):
 
 # A per-minute limit resets quickly, so short waits are retried here. A daily
 # limit can mean a wait of many minutes: fail fast with a clear message instead.
-MAX_WAIT_SECONDS = 30
+MAX_WAIT_SECONDS = 90  # per-minute limits clear within 60s; daily limits take far longer
 MAX_RATE_LIMIT_RETRIES = 3
 _RETRY_IN = re.compile(r"try again in (?:(\d+)m)?([\d.]+)s", re.IGNORECASE)
 
@@ -84,10 +84,10 @@ def _kickoff_with_retries(agent, task, cancel_event: threading.Event):
             wait = _rate_limit_wait(e)
             if wait is None:
                 raise
-            if wait > MAX_WAIT_SECONDS and agent.llm is not get_llm("planner"):
+            if wait > MAX_WAIT_SECONDS and not agent.llm.model.endswith(GROQ_MODEL_FAST):
                 # This model's quota is gone for a while; each Groq model has its
                 # own quota, so fall back to the smaller model and keep going.
-                print(f"⚠️ {agent.role}: falling back to {GROQ_MODEL_FAST} (rate limited)")
+                print(f"âš ï¸ {agent.role}: falling back to {GROQ_MODEL_FAST} (rate limited)")
                 agent.llm = get_llm("planner")
                 crew = Crew(agents=[agent], tasks=[task], process=Process.sequential, verbose=True)
                 continue
@@ -130,45 +130,63 @@ async def run_research(query, progress_callback=None, cancel_event: threading.Ev
         # the event loop free for other requests and runs.
         output = await asyncio.to_thread(_run_step, agent, task, cancel_event)
         add_usage(output)
-        return str(output)
+        return output
 
     try:
         planner = create_planner_agent()
-        results["sub_tasks"] = await step(
+        plan_output = await step(
             "planner", "Breaking down your research question...",
             planner, create_planner_task(planner, query),
         )
-        await notify("planner", "done", results["sub_tasks"])
+        plan = plan_output.pydantic
+        if plan is None:
+            raise ValueError("The planner did not return a valid research plan.")
+        results["plan"] = plan.model_dump()
+        results["sub_tasks"] = plan.model_dump_json(indent=2)
+        await notify("planner", "done", "\n".join(f"- {t.title}" for t in plan.sub_tasks))
 
-        searcher = create_search_agent()
-        results["sources"] = await step(
-            "search", "Searching for relevant sources...",
-            searcher, create_search_task(searcher, results["sub_tasks"]),
-        )
-        await notify("search", "done", results["sources"])
+        # Fan-out retrieval: every planned query runs at once, with no LLM in
+        # the loop, so this step takes seconds and spends no model tokens.
+        await notify("search", "active", "Searching all sub-questions in parallel...")
+        if cancel_event.is_set():
+            raise asyncio.CancelledError()
+        results["sources"], sources, failed = await fan_out_search(plan)
+        results["source_list"] = sources
+        note = f"{len(sources)} unique sources from {len(plan.sub_tasks)} sub-questions"
+        if failed:
+            note += f" ({failed} queries failed)"
+        await notify("search", "done", note)
 
         analyzer = create_analyzer_agent()
-        results["analysis"] = await step(
+        results["analysis"] = str(await step(
             "analyzer", "Analyzing sources and extracting insights...",
             analyzer, create_analyzer_task(analyzer, results["sources"]),
-        )
+        ))
 
         results["chart_data"] = None
         try:
-            json_match = re.search(r'```json\s+(.*?)\s+```', results["analysis"], re.DOTALL)
-            if json_match:
-                parsed_json = json.loads(json_match.group(1))
-                if isinstance(parsed_json, list) and len(parsed_json) > 0:
-                    results["chart_data"] = parsed_json
+            chart = (await step(
+                "analyzer", "Extracting chart data...",
+                analyzer, create_chart_task(analyzer, results["analysis"]),
+            )).pydantic
+            points = [p.model_dump() for p in chart.chart_data] if chart else []
+            if len(points) >= 2:
+                results["chart_data"] = points
+                results["chart_title"] = chart.chart_title
+                # Saved reports rebuild their chart from this block (see App.jsx).
+                results["analysis"] += "\n\n## Visualization Data\n```json\n" + json.dumps(points) + "\n```"
+        except (RunCancelled, asyncio.CancelledError):
+            raise
         except Exception as e:
-            print(f"⚠️ Failed to parse chart data from analysis: {e}")
+            # A chart is optional: never fail the whole report over it.
+            print(f"âš ï¸ Chart extraction failed: {e}")
         await notify("analyzer", "done", results["analysis"])
 
         writer = create_writer_agent()
-        results["report"] = await step(
+        results["report"] = str(await step(
             "writer", "Writing your research report...",
             writer, create_writer_task(writer, query, results["analysis"]),
-        )
+        ))
         await notify("writer", "done", results["report"])
 
         return results

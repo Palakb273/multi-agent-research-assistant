@@ -1,5 +1,6 @@
 
 from crewai import Agent, Task
+from pydantic import BaseModel, Field
 from backend.config import get_llm
 
 
@@ -24,11 +25,24 @@ def create_analyzer_agent():
     )
 
 
+class ChartPoint(BaseModel):
+    label: str
+    value: float
+
+
+class ChartData(BaseModel):
+    chart_title: str = Field(description="Short chart title with the unit, e.g. 'UPI monthly transactions (billions)'")
+    chart_data: list[ChartPoint] = Field(
+        default_factory=list, max_length=8,
+        description="3-8 comparable numbers in the same unit. Empty list if the analysis has none.",
+    )
+
+
 def create_analyzer_task(agent, search_output):
     return Task(
         description=(
             f"Analyze the following research sources and extract meaningful insights:\n\n"
-            f"Sources:\n{search_output}\n\n"
+            f"Sources (numbered, cite them as [n]):\n{search_output}\n\n"
             f"Your analysis should:\n"
             f"1. Identify the 3-5 most important findings across all sources\n"
             f"2. Find common themes and patterns\n"
@@ -36,33 +50,29 @@ def create_analyzer_task(agent, search_output):
             f"4. Extract specific data points, statistics, or metrics\n"
             f"5. Assess the overall quality and credibility of the information\n"
             f"6. Identify any gaps in the research that need further investigation\n\n"
-            f"Crucially, you must extract a specific set of numeric data points that can be visualized as a chart. "
-            f"Provide this data in a strict JSON format under a section heading `## Visualization Data`.\n\n"
-            f"Be thorough but concise. Focus on insights that would be most "
-            f"valuable for a comprehensive research report."
+            f"Be thorough but concise. Cite sources as [n]."
         ),
         expected_output=(
-            "A structured analysis with the following sections:\n\n"
-            "## Key Findings\n"
-            "- Finding 1: [description with supporting evidence]\n"
-            "- Finding 2: ...\n\n"
-            "## Common Themes\n"
-            "- Theme 1: [description of pattern across sources]\n\n"
-            "## Contradictions & Debates\n"
-            "- [areas where sources disagree]\n\n"
-            "## Key Data Points\n"
-            "- [specific statistics, quotes, or facts]\n\n"
-            "## Research Gaps\n"
-            "- [areas needing further investigation]\n\n"
-            "## Source Quality Assessment\n"
-            "- [brief assessment of overall source credibility]\n\n"
-            "## Visualization Data\n"
-            "```json\n"
-            "[\n"
-            "  {\"label\": \"Category/Year/Item\", \"value\": 45},\n"
-            "  {\"label\": \"Other Category\", \"value\": 30}\n"
-            "]\n"
-            "```"
+            "Markdown with sections: ## Key Findings, ## Common Themes, "
+            "## Contradictions & Debates, ## Key Data Points, ## Research Gaps, "
+            "## Source Quality Assessment."
         ),
+        agent=agent,
+    )
+
+
+def create_chart_task(agent, analysis_text):
+    # A separate small structured call. Asking for one long markdown answer and a
+    # ```json block (found by regex) silently lost the chart when the model forgot;
+    # packing the whole analysis into JSON made the small model fail to produce
+    # valid JSON. Extracting only the numbers keeps the JSON small and reliable.
+    return Task(
+        description=(
+            f"From this analysis, pick 3-8 comparable numeric data points in the same unit "
+            f"that would make a useful chart. Use only numbers stated in the text; never "
+            f"invent them. Return an empty list if there are none.\n\n{analysis_text}"
+        ),
+        expected_output="A chart title and the data points.",
+        output_pydantic=ChartData,
         agent=agent,
     )

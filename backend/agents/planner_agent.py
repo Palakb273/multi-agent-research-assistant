@@ -1,5 +1,17 @@
 from crewai import Agent, Task
+from pydantic import BaseModel, Field
+
 from backend.config import get_llm
+
+
+class SubTask(BaseModel):
+    title: str
+    description: str
+    search_queries: list[str] = Field(min_length=1, max_length=3)
+
+
+class ResearchPlan(BaseModel):
+    sub_tasks: list[SubTask] = Field(min_length=1, max_length=5)
 
 
 def create_planner_agent():
@@ -38,10 +50,11 @@ def create_planner_task(agent, research_query):
             f"without significant overlap."
         ),
         expected_output=(
-            "A numbered list of 3-5 research sub-tasks, each with:\n"
-            "- Title: [specific sub-task title]\n"
-            "- Description: [what to investigate]\n"
-            "- Search Queries: [2-3 suggested search queries]\n"
+            "3-5 research sub-tasks, each with a specific title, a one-sentence "
+            "description of what to investigate, and 2 concise web search queries."
         ),
+        # Structured output: the plan comes back as validated data, so code can
+        # run the search queries directly instead of parsing free text.
+        output_pydantic=ResearchPlan,
         agent=agent,
     )
