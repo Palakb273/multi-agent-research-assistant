@@ -62,33 +62,29 @@ ROLE_MODELS = {
     "writer": GROQ_MODEL,
 }
 
-_llm_instances = {}
-
 def get_llm(role: str = "writer"):
     """
-    Returns a shared LLM instance for an agent role.
-    WHY lazy init: Importing and creating the LLM at module load time
-    would crash if GROQ_API_KEY isn't set. Lazy init defers the crash
-    to when the LLM is actually needed.
+    Returns a new LLM for an agent role.
+    WHY a new instance per agent: CrewAI keeps token counters on the LLM object,
+    so a shared instance would report every run's tokens added together.
+    WHY lazy: creating it at import time would crash if GROQ_API_KEY isn't set.
     """
-    model = ROLE_MODELS.get(role, GROQ_MODEL)
-    if model not in _llm_instances:
-        if not GROQ_API_KEY:
-            raise ValueError(
-                "GROQ_API_KEY must be set in .env file. "
-                "Get it free at https://console.groq.com"
-            )
-        from crewai import LLM
-        _llm_instances[model] = LLM(
-            model=f"openai/{model}",
-            api_key=GROQ_API_KEY,
-            base_url=GROQ_BASE_URL,
-            temperature=0.7,
-            # Rate limits are handled in crew.py (short waits retried, daily
-            # limits reported), so the client shouldn't retry on its own.
-            max_retries=0,
+    if not GROQ_API_KEY:
+        raise ValueError(
+            "GROQ_API_KEY must be set in .env file. "
+            "Get it free at https://console.groq.com"
         )
-    return _llm_instances[model]
+    from crewai import LLM
+    return LLM(
+        model=f"openai/{ROLE_MODELS.get(role, GROQ_MODEL)}",
+        api_key=GROQ_API_KEY,
+        base_url=GROQ_BASE_URL,
+        temperature=0.7,
+        # The client retries a single rate-limited call after the wait Groq
+        # asks for (up to 60s), so an agent keeps its progress instead of
+        # restarting its step. Longer (daily) limits are handled in crew.py.
+        max_retries=4,
+    )
 
 # ─── Supabase Client ───────────────────────────────────────
 # WHY lazy initialization:
