@@ -98,3 +98,35 @@ def _balanced_top(sources: list[dict], limit: int) -> list[dict]:
     for i, s in enumerate(picked, 1):
         s["id"] = i
     return picked
+
+
+async def follow_up_search(queries: list[str], existing: list[dict], limit: int = 8) -> list[dict]:
+    """Search the critic's follow-up queries in parallel and return only new
+    sources, numbered after the existing ones so earlier citations stay valid."""
+    async def run(query):
+        try:
+            return await asyncio.to_thread(search_web, query)
+        except SearchUnavailableError as e:
+            logger.warning("Follow-up search failed for %r: %s", query, e)
+            return None
+
+    outcomes = await asyncio.gather(*(run(q) for q in queries))
+    seen = {s["url"] for s in existing}
+    next_id = max((s["id"] for s in existing), default=0) + 1
+    new = []
+    # Round-robin across queries so every flagged claim gets a chance.
+    pools = [list(o[1]) if o else [] for o in outcomes]
+    while len(new) < limit and any(pools):
+        for query, pool in zip(queries, pools):
+            while pool and len(new) < limit:
+                r = pool.pop(0)
+                url = r.get("url", "")
+                if url and url not in seen:
+                    seen.add(url)
+                    new.append({
+                        "id": next_id + len(new), "sub_task": "Follow-up", "query": query,
+                        "title": r.get("title", "").strip(), "url": url,
+                        "content": r.get("content", "")[:EXCERPT_CHARS].strip(),
+                    })
+                    break
+    return new

@@ -55,6 +55,12 @@ const AGENTS = [
         name: 'Writer Agent',
         role: 'Compiles everything into a polished research report',
     },
+    {
+        key: 'critic',
+        icon: '🧐',
+        name: 'Critic Agent',
+        role: 'Flags unsupported claims, re-researches them and revises the draft',
+    },
 ]
 
 function AgentProgress({ query, agentStates, onCancel }) {

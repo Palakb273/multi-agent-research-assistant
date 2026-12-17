@@ -81,3 +81,23 @@ def create_writer_task(agent, research_query, analysis_output, source_index):
         ),
         agent=agent,
     )
+
+
+def create_revision_task(agent, draft, unsupported, source_index):
+    """Fix only the sentences the verifier flagged, using any sources (including
+    the critic's follow-up results). Everything else stays as written."""
+    listed = "\n".join(f"- {c['raw']}" for c in unsupported)
+    return Task(
+        description=(
+            f"Here is a research report draft:\n\n{draft}\n\n"
+            f"A fact-checker found that these sentences are NOT supported by the sources "
+            f"they cite:\n{listed}\n\n"
+            f"Sources you may cite (use ONLY these numbers):\n{source_index}\n\n"
+            f"Return the full report with only those sentences fixed. For each one: if a "
+            f"source above supports it, cite that source number instead; otherwise rewrite "
+            f"it so it says only what a source supports, or remove it. Keep every other "
+            f"sentence, heading and citation exactly as it is. Do NOT add a References section."
+        ),
+        expected_output="The full revised Markdown report, without a References section.",
+        agent=agent,
+    )

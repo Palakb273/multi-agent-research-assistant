@@ -49,6 +49,7 @@ async def run_one(question: dict) -> dict:
             has_chart_data=bool(result.get("chart_data")),
             token_usage=result.get("token_usage"),
             citation_check=result.get("citation_check"),
+            critic=result.get("critic"),
         )
     except Exception as e:
         row.update(ok=False, error=f"{type(e).__name__}: {e}", stage_seconds=stage_seconds)

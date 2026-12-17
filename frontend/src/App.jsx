@@ -15,6 +15,7 @@ const freshAgentStates = () => ({
     search: { status: 'waiting', message: '' },
     analyzer: { status: 'waiting', message: '' },
     writer: { status: 'waiting', message: '' },
+    critic: { status: 'waiting', message: '' },
 })
 
 function App() {
@@ -41,7 +42,7 @@ function App() {
 
     const activeRunCount = Object.values(runs).filter(r => r.status === 'running').length
 
-    const AGENT_LABELS = { planner: 'Planner', search: 'Search', analyzer: 'Analyzer', writer: 'Writer' }
+    const AGENT_LABELS = { planner: 'Planner', search: 'Search', analyzer: 'Analyzer', writer: 'Writer', critic: 'Critic' }
     const liveRuns = Object.entries(runs)
         .filter(([, r]) => r.status === 'running')
         .map(([key, r]) => {

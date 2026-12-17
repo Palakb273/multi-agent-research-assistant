@@ -10,13 +10,14 @@ from crewai.hooks.llm_hooks import register_before_llm_call_hook
 from backend.config import get_llm, GROQ_MODEL_FAST
 
 from backend.agents.planner_agent import create_planner_agent, create_planner_task
-from backend.tools.parallel_search import fan_out_search
+from backend.tools.parallel_search import fan_out_search, follow_up_search
+from backend.agents.critic_agent import create_critic_agent, create_critic_task, parse_queries
 from backend.tools.citations import (
     MAX_CLAIMS, VERIFY_BATCH, apply_verdicts, create_verifier_agent, create_verify_task,
     extract_claims, parse_verdicts, strip_own_references,
 )
 from backend.agents.analyzer_agent import create_analyzer_agent, create_analyzer_task, create_chart_task
-from backend.agents.writer_agent import create_writer_agent, create_writer_task
+from backend.agents.writer_agent import create_writer_agent, create_writer_task, create_revision_task
 
 
 class RunCancelled(Exception):
@@ -108,6 +109,18 @@ def _kickoff_with_retries(agent, task, cancel_event: threading.Event):
                 time.sleep(0.5)
 
 
+# Critic loop budget. One revision round fits the free tier's daily quota;
+# more rounds cost a full report rewrite each.
+MAX_REVISIONS = 1
+REVISE_IF_UNSUPPORTED = 0.2   # share of checked citations
+
+
+def _needs_revision(claims, verdicts) -> bool:
+    checked = [ok for ok in verdicts.values()]
+    bad = checked.count(False)
+    return bad >= 2 and bad / max(len(checked), 1) > REVISE_IF_UNSUPPORTED
+
+
 async def run_research(query, progress_callback=None, cancel_event: threading.Event | None = None):
     """Run Planner -> Search -> Analyzer -> Writer.
 
@@ -196,28 +209,78 @@ async def run_research(query, progress_callback=None, cancel_event: threading.Ev
         )))
 
         # Grounded citations: check each cited sentence against its source.
-        claims = extract_claims(draft)[:MAX_CLAIMS]
-        verdicts = None
-        if claims:
-            await notify("writer", "active", f"Checking {len(claims)} citations against their sources...")
+        cache: dict[str, bool] = {}   # sentence text -> supported; never re-check a sentence
+
+        async def verify(draft_text, agent_name):
+            claims = extract_claims(draft_text)[:MAX_CLAIMS]
+            todo = [c for c in claims if c["raw"] not in cache]
+            by_id = {x["id"]: x for x in sources}
             try:
                 # Batches keep each prompt small and each answer short: with 25
                 # claims at once the model ran out of output room mid-list.
-                by_id = {x["id"]: x for x in sources}
-                verdicts = {}
-                for i in range(0, len(claims), VERIFY_BATCH):
-                    batch = claims[i:i + VERIFY_BATCH]
+                for i in range(0, len(todo), VERIFY_BATCH):
+                    batch = todo[i:i + VERIFY_BATCH]
                     verifier = create_verifier_agent()
                     out = await step(
-                        "writer", f"Checking citations {i + 1}-{i + len(batch)} of {len(claims)}...",
+                        agent_name, f"Checking citations {i + 1}-{i + len(batch)} of {len(todo)}...",
                         verifier, create_verify_task(verifier, batch, by_id),
                     )
-                    verdicts.update(parse_verdicts(str(out)))
+                    for claim_id, ok in parse_verdicts(str(out)).items():
+                        match = next((c for c in batch if c["id"] == claim_id), None)
+                        if match:
+                            cache[match["raw"]] = ok
             except (RunCancelled, asyncio.CancelledError):
                 raise
             except Exception as e:
                 # Verification is a quality check: never lose the report over it.
                 print(f"⚠️ Citation check failed: {e}")
+            verdicts = {c["id"]: cache[c["raw"]] for c in claims if c["raw"] in cache}
+            return claims, verdicts
+
+        claims, verdicts = await verify(draft, "writer")
+        unsupported = [c for c in claims if verdicts.get(c["id"]) is False]
+        results["critic"] = {"revisions": 0, "unsupported_before": len(unsupported)}
+
+        # Critic loop: if too many claims lack support, re-research and revise.
+        revisions = attempts = 0
+        while attempts < MAX_REVISIONS and _needs_revision(claims, verdicts):
+            attempts += 1
+            try:
+                await notify("writer", "done", "Draft written; sending it to the critic.")
+                critic = create_critic_agent()
+                queries = parse_queries(str(await step(
+                    "critic", f"{len(unsupported)} claims lack support; planning follow-up searches...",
+                    critic, create_critic_task(critic, query, unsupported),
+                )))
+                if not queries:
+                    break
+                await notify("critic", "active", f"Searching: {'; '.join(queries)}")
+                new_sources = await follow_up_search(queries, sources)
+                sources.extend(new_sources)
+                results["source_list"] = sources
+                source_index = "\n".join(f"[{x['id']}] {x['title']}: {x['content'][:220]}" for x in sources)
+                revised = strip_own_references(str(await step(
+                    "critic", f"Revising {len(unsupported)} claims with {len(new_sources)} new sources...",
+                    writer, create_revision_task(writer, draft, unsupported, source_index),
+                )))
+                new_claims, new_verdicts = await verify(revised, "critic")
+                draft, claims, verdicts = revised, new_claims, new_verdicts
+                revisions += 1
+                unsupported = [c for c in claims if verdicts.get(c["id"]) is False]
+            except (RunCancelled, asyncio.CancelledError):
+                raise
+            except Exception as e:
+                # The critic improves a report that already exists; if it fails
+                # (e.g. quota), keep the verified first draft instead of losing it.
+                print(f"⚠️ Critic loop stopped, keeping the previous draft: {e}")
+                break
+        results["critic"].update(revisions=revisions, unsupported_after=len(unsupported))
+        if revisions:
+            await notify("critic", "done",
+                         f"Revised the draft: unsupported claims {results['critic']['unsupported_before']}"
+                         f" → {len(unsupported)}")
+        else:
+            await notify("critic", "done", "Citations held up; no revision needed.")
         results["report"], results["citation_check"] = apply_verdicts(draft, claims, verdicts, sources)
         await notify("writer", "done", results["report"])
 
