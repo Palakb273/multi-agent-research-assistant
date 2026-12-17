@@ -1,189 +1,147 @@
 # 🔍 Multi-Agent Research Assistant
 
-An AI-powered, production-ready research platform that orchestrates multiple specialized agents using **CrewAI**, **FastAPI**, and **React**. The system accepts complex research topics, breaks them down into sub-tasks, conducts real-time web searches, analyzes the findings, generates a professional Markdown report, and formats quantitative key metrics into visual charts.
+Ask a research question and get back a cited, fact-checked report. A team of AI agents plans the research, searches the web in parallel, analyzes the sources, writes the report, checks every citation against its source, and re-researches the claims that don't hold up.
+
+**Live demo:** https://multi-agent-research-assistant-seven.vercel.app
+
+Built entirely on free tiers: Groq (LLMs), Tavily and DuckDuckGo (search), Supabase (auth and database), Render (API) and Vercel (frontend).
 
 ---
 
-## 🚀 Key Features
+## ✨ Features
 
-- **Specialized Multi-Agent Crew:** Powered by CrewAI and Groq's high-speed LPU inference (`llama-3.3-70b-versatile`), coordinating 4 unique agents:
-  - 📝 **Planner Agent:** Decomposes broad research topics into a structured, execution-ready outline of sub-tasks.
-  - 🔍 **Search Agent:** Conducts live, targeted web searches using Tavily Search API.
-  - 📊 **Analyzer Agent:** Synthesizes findings, resolves contradictions, extracts statistics, and outputs chart data.
-  - ✍️ **Writer Agent:** Assembles the synthesized insights into a comprehensive, publication-grade report.
-- **Server-Sent Events (SSE):** Streaming progress updates from the backend to the frontend in real time, so users can watch the agents think, search, analyze, and write.
-- **Dynamic Visualizations:** Automatically extracts structured JSON data from agent analyses and renders interactive charts (Bar & Doughnut) using Chart.js.
-- **Semantic Vector Storage:** Features a local **ChromaDB** database vector store to save and search collected documents semantically.
-- **Secure Authentication & Session History:** Integrates **Supabase Auth** and Database with Row Level Security (RLS) to manage user accounts and sync research histories securely.
-- **Rich User Interface:** Modern React frontend featuring a dark-themed glassmorphic design, subtle micro-animations, glowing background gradients, and direct PDF/Markdown exports.
+- **Agent graph with a self-correction loop:** the pipeline is a LangGraph state machine. A verifier checks each cited sentence against its source; if too many fail, a critic agent plans follow-up searches and the writer revises only the flagged sentences.
+- **Grounded inline citations:** the writer may cite only the numbered sources it was given, and the References list is built in code from the search results, so every link is real. Unsupported citations are flagged in the report.
+- **Parallel fan-out search:** the planner returns a structured plan, and every planned query runs at the same time, with no LLM in the loop.
+- **Real-time progress over WebSockets:** watch each agent work, run several research tasks at once, switch between them, and cancel any run. Cancelling blocks every further model call for that run.
+- **Model routing for free-tier limits:** planning, analysis and verification run on a smaller model and the final report on a larger one, since each model has its own daily quota. Short rate limits are retried; long ones fall back to the smaller model or fail fast with a clear message.
+- **Charts from the data:** a small structured call extracts comparable numbers from the analysis and the frontend renders them with Chart.js.
+- **Accounts and history:** Supabase Auth with Row Level Security, so users only ever see their own reports. Export to PDF or copy as Markdown.
 
 ---
 
-## 📐 Architecture & Workflow
-
-The research assistant coordinates sequentially across components to build high-quality research output:
+## 📐 Architecture
 
 ```mermaid
 graph TD
-    A[User Query] -->|POST /api/research| B[FastAPI Server]
-    B -->|Initialize| C[CrewAI Sequencer]
-    C -->|1. Plan Tasks| D[Planner Agent]
-    D -->|Sub-Tasks| E[Search Agent]
-    E -->|Web Searches via Tavily| F[Local ChromaDB]
-    E -->|Collected Sources| G[Analyzer Agent]
-    G -->|Extracted Insights & JSON| H[Writer Agent]
-    H -->|Final Markdown Report| I[FastAPI Server]
-    I -->|Save State| J[(Supabase PostgreSQL)]
-    I -->|Real-Time SSE Stream| K[React Web App]
-    K -->|Render Report & Charts| L[Interactive User Dashboard]
+    START([question]) --> plan
+    plan[Planner<br/>structured plan] --> search[Parallel search<br/>Tavily, DuckDuckGo fallback]
+    search --> analyze[Analyzer<br/>insights + chart data]
+    analyze --> write[Writer<br/>cites numbered sources]
+    write --> verify[Verifier<br/>checks each citation]
+    verify -->|enough support| finalize[Finalize<br/>links + real References]
+    verify -->|too many unsupported| critic[Critic<br/>follow-up searches]
+    critic --> revise[Writer revises<br/>flagged sentences only]
+    critic -->|no queries| finalize
+    revise --> verify
+    finalize --> END([report])
 ```
 
-1. **Planner Agent:** Receives the broad topic (e.g., *"Ethical Implications of AI"*) and splits it into 3 to 5 targeted research tasks.
-2. **Search Agent:** Loops through the sub-tasks, generating queries to crawl the web using Tavily Search. Results are structured and stored locally in ChromaDB for future semantic similarity matching.
-3. **Analyzer Agent:** Analyzes the search corpus, highlights debates or contradictions, and builds a strict JSON payload under a `## Visualization Data` section.
-4. **Writer Agent:** Compiles everything into a clean Markdown document complete with inline citation numbers (e.g., `[1]`, `[2]`) referencing a compiled bibliography.
+The graph is defined in [`backend/graph.py`](backend/graph.py). Each node reads the shared `ResearchState` and returns only the fields it changes; the routing functions hold the loop's exit conditions in one place. The critic loop is capped at one round to stay within free-tier quotas, and if it fails the verified first draft is kept.
+
+**Request flow:** the React app opens a WebSocket to FastAPI and sends the user's Supabase token in the first message (browsers can't set headers on a WebSocket). The backend verifies the token, runs the graph, streams each agent's progress back, and saves the result to Supabase under the user's own RLS policy.
 
 ---
 
-## 🛠️ Prerequisites
+## 📊 Benchmarks
 
-Before you start, make sure you have:
-- **Python 3.10 to 3.12** installed on your machine.
-- **Node.js (v18+)** and `npm` installed.
-- A **Groq Cloud API Key** (register free at [console.groq.com](https://console.groq.com)).
-- A **Tavily Search API Key** (register free at [tavily.com](https://tavily.com)).
-- A **Supabase Project** (register free at [supabase.com](https://supabase.com)).
+Measured with [`evals/run_baseline.py`](evals/run_baseline.py) on questions from [`evals/questions.json`](evals/questions.json).
 
----
+| | Before | After |
+|---|---|---|
+| Median time per report | 157 s | 31 s (parallel search) |
+| Search step | ~55 s (agent loop) | ~2 s (parallel fan-out) |
+| Tokens per report | ~70k | ~20k |
+| Citation precision (share of cited sentences supported by their source) | not measured | 29% → 63% (writer sees source excerpts, batched verification) |
 
-## ⚡ Quick Start
-
-### 1. Database Setup (Supabase)
-
-1. Create a new project in your Supabase dashboard.
-2. Navigate to the **SQL Editor** on the left menu.
-3. Copy the contents of [supabase_schema.sql](file:///c:/Users/palak/OneDrive/Desktop/multi-agent-research-assistant/backend/supabase_schema.sql) and paste it into the query box.
-4. Click **Run** to set up the `research_tasks` table, indexes, and Row Level Security (RLS) policies.
+Citation precision after the critic loop: pending a full benchmark run.
 
 ---
 
-### 2. Backend Installation & Start
+## 🛠️ Tech stack
 
-1. Open a terminal and navigate to the project root directory.
-2. Create and activate a Python virtual environment:
-   ```bash
-   python -m venv venv
-   # On Windows:
-   .\venv\Scripts\activate
-   # On macOS/Linux:
-   source venv/bin/activate
-   ```
-3. Install the required Python dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. Copy the environment variables template to your own `.env` file:
-   ```bash
-   cp .env.example .env
-   ```
-5. Open `.env` and fill in your API keys and Supabase credentials:
-   ```env
-   GROQ_API_KEY=your-groq-key
-   TAVILY_API_KEY=your-tavily-key
-   SUPABASE_URL=https://your-project.supabase.co
-   SUPABASE_KEY=your-supabase-anon-key
-   ```
-6. Start the FastAPI backend server using Uvicorn:
-   ```bash
-   uvicorn backend.main:app --reload
-   ```
-   *The backend will be running on [http://localhost:8000](http://localhost:8000). You can explore the interactive API docs at [http://localhost:8000/docs](http://localhost:8000/docs).*
+| Layer | Tools |
+|---|---|
+| Agents and orchestration | LangGraph, CrewAI agents, Groq (`gpt-oss-20b`, `gpt-oss-120b`) |
+| Search | Tavily, DuckDuckGo fallback (`ddgs`) |
+| Backend | FastAPI, WebSockets, Pydantic |
+| Auth and data | Supabase Auth, PostgreSQL with Row Level Security |
+| Frontend | React 18, Vite, Chart.js, react-markdown |
+| Hosting | Render (API), Vercel (frontend) |
 
 ---
 
-### 3. Frontend Installation & Start
+## ⚡ Run it locally
 
-1. In a separate terminal tab/window, navigate to the `frontend` directory:
-   ```bash
-   cd frontend
-   ```
-2. Install the frontend Node.js packages:
-   ```bash
-   npm install
-   ```
-3. Copy the frontend environment variables template:
-   ```bash
-   cp .env.example .env
-   ```
-4. Edit `frontend/.env` to include your Supabase configuration:
-   ```env
-   VITE_SUPABASE_URL=https://your-project.supabase.co
-   VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
-   ```
-5. Launch the local Vite development server:
-   ```bash
-   npm run dev
-   ```
-   *The client web app will start running on [http://localhost:5173](http://localhost:5173).*
+You need Python 3.10–3.12, Node.js 18+, and free accounts at [Groq](https://console.groq.com), [Tavily](https://tavily.com) and [Supabase](https://supabase.com).
+
+**1. Database.** In your Supabase project, open the SQL Editor, paste [`backend/supabase_schema.sql`](backend/supabase_schema.sql) and run it.
+
+**2. Backend.**
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env             # then fill in your keys
+uvicorn backend.main:app --reload
+```
+The API runs on http://localhost:8000 (docs at `/docs`).
+
+**3. Frontend.**
+```bash
+cd frontend
+npm install
+cp .env.example .env             # Supabase URL and publishable key
+npm run dev
+```
+The app runs on http://localhost:5173.
+
+**4. Benchmark (optional).**
+```bash
+python -m evals.run_baseline --limit 3
+```
+
+### Environment variables
+
+| Variable | Where | Purpose |
+|---|---|---|
+| `GROQ_API_KEY` | backend | LLM calls |
+| `GROQ_MODEL`, `GROQ_MODEL_FAST` | backend (optional) | Writer model, and the model for the other agents |
+| `TAVILY_API_KEY` | backend | Web search (DuckDuckGo is used if it fails) |
+| `SUPABASE_URL`, `SUPABASE_KEY` | backend | Token checks and saving reports |
+| `ALLOWED_ORIGINS` | backend | Comma-separated frontend URLs allowed by CORS |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | frontend | Sign-in |
+| `VITE_API_URL` | frontend | Backend URL |
 
 ---
 
-## 📂 Project Directory Structure
+## 📂 Project structure
 
 ```
-multi-agent-research-assistant/
-├── backend/
-│   ├── agents/                   # Definitions and prompt templates for agents
-│   │   ├── planner_agent.py
-│   │   ├── search_agent.py
-│   │   ├── analyzer_agent.py
-│   │   └── writer_agent.py
-│   ├── config.py                 # LLM and Supabase clients config initialization
-│   ├── crew.py                   # Orchestration layer managing sequential flow
-│   ├── main.py                   # FastAPI application backend with SSE streaming
-│   ├── supabase_client.py        # Database logging, updates, and RLS auth handlers
-│   └── supabase_schema.sql       # Database schema initialization script
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/           # UI components (Viewer, Sidebar, Progress etc.)
-│   │   │   ├── AgentProgress.jsx
-│   │   │   ├── AuthModal.jsx
-│   │   │   ├── ChartVisualizations.jsx
-│   │   │   ├── HeroSection.jsx
-│   │   │   ├── HistorySidebar.jsx
-│   │   │   ├── ReportViewer.jsx
-│   │   │   └── ResearchInput.jsx
-│   │   ├── lib/
-│   │   │   └── supabase.js       # Client side Supabase initialization
-│   │   ├── App.jsx               # Main screen layout and API handlers
-│   │   ├── index.css             # Vanilla CSS UI and glassmorphism styling
-│   │   └── main.jsx
-│   ├── package.json
-│   └── vite.config.js
-│
-├── requirements.txt              # Backend dependencies
-└── README.md                     # Documentation
+backend/
+  graph.py              LangGraph state machine: nodes, routers, ResearchState
+  crew.py               Runs one agent step: retries, rate-limit fallback, cancellation
+  main.py               FastAPI app: WebSocket and SSE endpoints, auth, CORS
+  config.py             Settings and per-agent model routing
+  agents/               Planner, analyzer, writer and critic prompts
+  tools/
+    parallel_search.py  Fan-out and follow-up search
+    web_search.py       Tavily with DuckDuckGo fallback
+    citations.py        Claim extraction, verifier, References builder
+  supabase_client.py    Per-user database access under RLS
+  supabase_schema.sql   Table, indexes and RLS policies
+frontend/src/
+  App.jsx               Runs, WebSockets, history
+  components/           Agent progress, report viewer, charts, sidebar, auth
+evals/
+  questions.json        Benchmark questions
+  run_baseline.py       Latency, tokens, sources, citation precision
 ```
 
 ---
 
-## 🤖 Meet the Agents
+## 🔒 Security
 
-- **Senior Research Planner (`planner_agent.py`)**  
-  Decomposes broad topics into 3-5 structured research sub-tasks. It helps target search queries precisely so subsequent search results are focused and high quality.
-  
-- **Research Search Specialist (`search_agent.py`)**  
-  Uses the Tavily Search Tool to scrape and gather relevant resources (academic papers, reputable news, reports) for each individual sub-task.
-  
-- **Senior Research Analyst (`analyzer_agent.py`)**  
-  Synthesizes information from sources, checks for consensus/disagreements, highlights key statistics, and outputs a clean JSON array representing quantitative metrics for the frontend charts.
-  
-- **Research Report Writer (`writer_agent.py`)**  
-  Consolidates all parsed and analyzed insights into a comprehensive Markdown research document with inline citation tags linked to a compiled references bibliography.
-
----
-
-## 🔒 Row Level Security (RLS)
-
-All research reports and history items are guarded by Supabase Row Level Security. Authenticated user tokens are validated in the backend, ensuring users can only create, view, or update their own reports.
+- Every API and WebSocket request is authenticated with the user's Supabase token; database calls run as that user, so Row Level Security limits them to their own rows.
+- CORS accepts only the configured frontend origins.
+- Secrets live in environment variables; `.env` files are git-ignored.
