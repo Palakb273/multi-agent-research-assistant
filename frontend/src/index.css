@@ -1301,3 +1301,9 @@ a:hover {
   color: #d97706;
   text-decoration: underline dotted;
 }
+
+.cached-note {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}

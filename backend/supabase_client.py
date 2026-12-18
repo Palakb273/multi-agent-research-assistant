@@ -17,7 +17,7 @@ This module wraps all Supabase operations into clean Python functions
 that the rest of the app can call without knowing anything about SQL.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import os
 
 def get_user_supabase(token: str):
@@ -162,3 +162,30 @@ def get_research_by_id(task_id, token):
         .execute()
     )
     return result.data
+
+
+def find_recent_report(user_id, query, token, max_age_hours=24):
+    """Return this user's most recent completed report for the same question,
+    if it is newer than `max_age_hours`, else None.
+
+    WHY: a repeated question would otherwise spend a whole run's free-tier
+    quota to produce the same report again. Matching is on the normalised
+    question text (case and extra spaces ignored).
+    """
+    normalised = " ".join(query.lower().split())
+    since = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat()
+    supabase = get_user_supabase(token)
+    rows = (
+        supabase.table("research_tasks")
+        .select("id, query, report, analysis, created_at")
+        .eq("user_id", user_id)
+        .eq("status", "completed")
+        .gte("created_at", since)
+        .order("created_at", desc=True)
+        .limit(50)
+        .execute()
+    ).data or []
+    for row in rows:
+        if " ".join((row.get("query") or "").lower().split()) == normalised and row.get("report"):
+            return row
+    return None

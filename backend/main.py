@@ -1,3 +1,4 @@
+import re
 
 import json
 import asyncio
@@ -75,13 +76,46 @@ app.add_middleware(
 )
 
 
+_CHART_BLOCK = re.compile(r"## Visualization Data\s*```json\s*(\[.*?\])\s*```", re.S)
+
+
+def _chart_from_analysis(analysis):
+    """Saved analyses end with the chart data as a JSON block (see graph.py)."""
+    match = _CHART_BLOCK.search(analysis or "")
+    if not match:
+        return None
+    try:
+        return json.loads(match.group(1))
+    except ValueError:
+        return None
+
+
 async def execute_research(query, user_id, token, emit):
     """Run the pipeline, send every event through `emit`, and save the result.
 
     Both the SSE and WebSocket endpoints use this, so transport and pipeline
     logic stay separate.
     """
-    from backend.supabase_client import log_research_task, update_research_task
+    from backend.supabase_client import find_recent_report, log_research_task, update_research_task
+
+    # Same question asked again recently: return the saved report instantly
+    # instead of spending another run's worth of free-tier tokens.
+    try:
+        cached = find_recent_report(user_id, query, token)
+    except Exception as e:
+        cached = None
+        print(f"⚠️  Cache lookup skipped: {e}")
+    if cached:
+        await emit({"agent": "run", "status": "started", "task_id": cached["id"]})
+        await emit({
+            "agent": "complete",
+            "status": "done",
+            "report": cached["report"],
+            "chart_data": _chart_from_analysis(cached.get("analysis")),
+            "task_id": cached["id"],
+            "cached": True,
+        })
+        return
 
     task_record = None
     try:

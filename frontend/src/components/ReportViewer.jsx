@@ -25,7 +25,7 @@ import html2canvas from 'html2canvas'
 import { jsPDF } from 'jspdf'
 import ChartVisualizations from './ChartVisualizations'
 
-function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null }) {
+function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, cached = false }) {
 
     const handleExportPDF = async () => {
         const element = document.getElementById('report-content-export');
@@ -127,6 +127,11 @@ function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null }
                     <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
                         Query: "{query}"
                     </p>
+                    {cached && (
+                        <p className="cached-note">
+                            Saved report: you asked this in the last 24 hours, so no new research was run.
+                        </p>
+                    )}
                 </div>
 
                 <div className="report-actions">
