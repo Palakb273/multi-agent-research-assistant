@@ -34,7 +34,7 @@ def create_writer_agent():
     )
 
 
-def create_writer_task(agent, research_query, analysis_output, source_index):
+def create_writer_task(agent, research_query, analysis_output, source_index, sections=None):
     """
     Creates the writing task based on the analysis.
 
@@ -55,13 +55,18 @@ def create_writer_task(agent, research_query, analysis_output, source_index):
             f"Original Research Question: {research_query}\n\n"
             f"Analysis:\n{analysis_output}\n\n"
             f"{UNTRUSTED_NOTE}\n\nSources you may cite (use ONLY these ids):\n{source_index}\n\n"
-            f"Your report should follow this structure:\n"
-            f"1. **Title**: A compelling, descriptive title\n"
-            f"2. **Executive Summary**: A 2-3 paragraph overview of the key findings\n"
-            f"3. **Introduction**: Context and importance of the research topic\n"
-            f"4. **Detailed Findings**: Separate sections for each major finding/theme, "
-            f"   with supporting evidence and analysis.\n"
-            f"5. **Key Takeaways**: Bullet points of the most important conclusions\n\n"
+            + (
+                "Your report should start with a descriptive # title, then use exactly these "
+                "## sections in this order:\n" + "\n".join(f"- {s}" for s in sections) + "\n\n"
+                if sections else
+                f"Your report should follow this structure:\n"
+                f"1. **Title**: A compelling, descriptive title\n"
+                f"2. **Executive Summary**: A 2-3 paragraph overview of the key findings\n"
+                f"3. **Introduction**: Context and importance of the research topic\n"
+                f"4. **Detailed Findings**: Separate sections for each major finding/theme, "
+                f"   with supporting evidence and analysis.\n"
+                f"5. **Key Takeaways**: Bullet points of the most important conclusions\n\n"
+            ) +
             f"Citations: put the source number in brackets, e.g. [3], at the end of every "
             f"sentence that states a fact, statistic or finding. Cite only numbers from the "
             f"source list above, and only when that source says it. Do NOT write a References "

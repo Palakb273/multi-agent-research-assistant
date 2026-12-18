@@ -9,6 +9,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
+from backend.templates import TEMPLATES, public_list
 
 from backend.crew import run_research
 from backend.config import get_supabase_client, ALLOWED_ORIGINS
@@ -91,7 +92,8 @@ def _chart_from_analysis(analysis):
         return None
 
 
-async def execute_research(query, user_id, token, emit, review_plan=None, document_ids=None):
+async def execute_research(query, user_id, token, emit, review_plan=None, document_ids=None,
+                           template=None):
     """Run the pipeline, send every event through `emit`, and save the result.
 
     Both the SSE and WebSocket endpoints use this, so transport and pipeline
@@ -103,7 +105,8 @@ async def execute_research(query, user_id, token, emit, review_plan=None, docume
     # instead of spending another run's worth of free-tier tokens.
     try:
         # Not with documents: the same question over different PDFs is a new question.
-        cached = None if document_ids else find_recent_report(user_id, query, token)
+        # Nor with a template: the same question as a different report type is new work.
+        cached = None if (document_ids or template not in (None, "general")) else find_recent_report(user_id, query, token)
     except Exception as e:
         cached = None
         print(f"⚠️  Cache lookup skipped: {e}")
@@ -157,7 +160,7 @@ async def execute_research(query, user_id, token, emit, review_plan=None, docume
         except Exception as e:
             print(f"⚠️  Could not load documents: {e}")
     try:
-        result = await run_research(query, progress_callback, review_plan=review_plan,
+        result = await run_research(query, progress_callback, review_plan=review_plan, template=template,
                                     doc_chunks=doc_chunks)
     except asyncio.CancelledError:
         save({"status": "cancelled"})
@@ -330,6 +333,7 @@ async def research_socket(websocket: WebSocket):
         query, user.id, token, websocket.send_json,
         review_plan=review_plan if start.get("review_plan") else None,
         document_ids=[str(d) for d in (start.get("document_ids") or [])][:10],
+        template=start.get("template") if start.get("template") in TEMPLATES else None,
     ))
     reader = asyncio.create_task(read_client())
     done, _ = await asyncio.wait({run, reader}, return_when=asyncio.FIRST_COMPLETED)
@@ -421,6 +425,12 @@ async def shared_report(share_id: str):
         raise HTTPException(status_code=404, detail="Shared report not found")
     return {"query": row["query"], "report": row["report"], "created_at": row["created_at"],
             "chart_data": _chart_from_analysis(row.get("analysis") or "")}
+
+
+@app.get("/api/templates")
+async def templates():
+    """Research types the user can pick (public)."""
+    return public_list()
 
 
 @app.get("/api/health")

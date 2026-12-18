@@ -43,6 +43,12 @@ from backend.tools.citations import (
 from backend.tools.parallel_search import fan_out_search, follow_up_search, format_sources
 from backend.rag.retrieval import hybrid_search
 from backend.tools.safety import clean_report, sanitize_source, wrap_source
+from backend.templates import get_template
+
+
+def _sections(template_id):
+    """The general template keeps the writer's default structure."""
+    return None if (template_id or "general") == "general" else get_template(template_id)["sections"]
 
 # Critic loop budget. One revision round fits the free tier's daily quota;
 # more rounds cost a full report rewrite each.
@@ -66,6 +72,7 @@ def merge_usage_by_node(a: dict, b: dict) -> dict:
 class ResearchState(TypedDict, total=False):
     query: str
     review_plan: bool                              # pause for the user to approve the plan
+    template: str                                  # research type (backend/templates.py)
     plan: dict
     sources: Annotated[list[dict], operator.add]   # nodes append; never overwrite
     sources_text: str
@@ -124,7 +131,7 @@ async def plan_node(state: ResearchState, config: RunnableConfig):
     notify, _ = _runtime(config)
     planner = create_planner_agent()
     out, usage = await _step(config, "planner", "Breaking down your research question...",
-                             planner, create_planner_task(planner, state["query"]))
+                             planner, create_planner_task(planner, state["query"], get_template(state.get("template"))["focus"]))
     plan = out.pydantic
     if plan is None:
         raise ValueError("The planner did not return a valid research plan.")
@@ -234,7 +241,8 @@ async def write_node(state: ResearchState, config: RunnableConfig):
     writer = create_writer_agent()
     out, usage = await _step(
         config, "writer", "Writing your research report...", writer,
-        create_writer_task(writer, state["query"], state["analysis"], _source_index(state["sources"])),
+        create_writer_task(writer, state["query"], state["analysis"], _source_index(state["sources"]),
+                           _sections(state.get("template"))),
     )
     return {"draft": strip_own_references(str(out)), "token_usage": usage}
 
@@ -403,7 +411,8 @@ def build_graph():
 research_graph = build_graph()
 
 
-async def run_graph(query: str, notify, cancel_event, review_plan=None, doc_chunks=None) -> dict[str, Any]:
+async def run_graph(query: str, notify, cancel_event, review_plan=None, doc_chunks=None,
+                    template=None) -> dict[str, Any]:
     """Run the graph to the end. If `review_plan` (an async function taking the
     plan and returning a decision) is given, the run pauses after planning and
     resumes with the user's decision."""
@@ -412,7 +421,8 @@ async def run_graph(query: str, notify, cancel_event, review_plan=None, doc_chun
                                "doc_chunks": doc_chunks}}
     try:
         result = await research_graph.ainvoke(
-            {"query": query, "review_plan": review_plan is not None, "sources": [], "token_usage": {},
+            {"query": query, "review_plan": review_plan is not None, "template": template or "general",
+             "sources": [], "token_usage": {},
              "trace": [], "started_at": time.time()},
             config,
         )

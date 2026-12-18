@@ -131,3 +131,26 @@ def test_trace_has_a_span_per_node_run(fake_pipeline):
     assert nodes.count("verify") == 2 and nodes[-1] == "finalize"
     assert all(s["duration_s"] >= 0 and s["start_s"] >= 0 for s in result["trace"])
     assert sum(s["tokens"] for s in result["trace"]) == result["token_usage"]["total_tokens"]
+
+
+def test_template_shapes_planner_and_writer_prompts(fake_pipeline, monkeypatch):
+    import backend.graph as graph
+    llm = fake_pipeline(unsupported=())
+    prompts = {}
+
+    def recording(agent, task, event):
+        prompts.setdefault(agent.role, task.description)
+        return llm(agent, task, event)
+
+    monkeypatch.setattr(graph, "_run_step", recording)
+    asyncio.run(crew.run_research("EU AI Act", template="policy"))
+    planner = next(v for k, v in prompts.items() if "Plan" in k)
+    writer = next(v for k, v in prompts.items() if "Writ" in k)
+    assert "who it affects" in planner
+    assert "- Key Provisions" in writer and "- Recommendations" in writer
+
+
+def test_unknown_template_falls_back_to_general():
+    from backend.templates import get_template
+    assert get_template("nope")["name"] == "General research"
+    assert get_template(None)["name"] == "General research"

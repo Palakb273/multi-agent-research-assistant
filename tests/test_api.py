@@ -125,3 +125,8 @@ def test_share_rejects_bad_ids_and_other_users_reports(client, monkeypatch):
     assert client.post("/api/research/not-a-uuid/share", headers=AUTH).status_code == 404
     assert client.get("/api/shared/' OR 1=1 --").status_code == 404
     assert client.get(f"/api/shared/{SHARE}").status_code == 404
+
+
+def test_templates_are_listed_publicly(client):
+    ids = [t["id"] for t in client.get("/api/templates").json()]
+    assert ids[0] == "general" and {"market", "literature", "comparison", "policy"} <= set(ids)

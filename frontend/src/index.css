@@ -1378,3 +1378,9 @@ a:hover {
 .shared-page { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
 .shared-banner { font-size: 13px; color: var(--text-muted); margin-bottom: 12px; }
 .shared-message { max-width: 600px; margin: 80px auto; text-align: center; color: var(--text-muted); }
+
+/* Report type picker */
+.template-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0 4px; font-size: 14px; }
+.template-picker select { background: rgba(255, 255, 255, 0.06); color: inherit; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; padding: 6px 10px; }
+.template-picker select option { color: #111; }
+.template-sections { flex-basis: 100%; font-size: 12px; color: var(--text-muted); }

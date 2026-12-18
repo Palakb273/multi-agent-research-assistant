@@ -41,7 +41,7 @@ def create_planner_agent():
     )
 
 
-def create_planner_task(agent, research_query):
+def create_planner_task(agent, research_query, focus=""):
     return Task(
         description=(
             f"Analyze the following research question and break it down into "
@@ -56,6 +56,7 @@ def create_planner_task(agent, research_query):
             f"Leave it empty when the web is enough (news, products, policy).\n\n"
             f"Make sure the sub-tasks collectively cover the topic comprehensively "
             f"without significant overlap."
+            + (f"\n\nThis is a specific type of research. {focus}" if focus else "")
         ),
         expected_output=(
             "3-5 research sub-tasks, each with a specific title, a one-sentence "

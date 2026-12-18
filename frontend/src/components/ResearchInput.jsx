@@ -16,7 +16,7 @@
  * fills the textarea automatically.
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import DocumentsPanel from './DocumentsPanel'
 
 const SUGGESTED_TOPICS = [
@@ -33,13 +33,21 @@ function ResearchInput({ onSubmit, error, apiBase, token }) {
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [reviewPlan, setReviewPlan] = useState(false)
     const [documentIds, setDocumentIds] = useState([])
+    const [templates, setTemplates] = useState([])
+    const [template, setTemplate] = useState('general')
+
+    // Research types come from the backend (backend/templates.py).
+    useEffect(() => {
+        fetch(`${apiBase}/api/templates`).then(r => r.ok ? r.json() : []).then(setTemplates).catch(() => {})
+    }, [apiBase])
+    const chosen = templates.find(t => t.id === template)
 
     const handleSubmit = async () => {
         const trimmed = inputValue.trim()
         if (!trimmed || isSubmitting) return
 
         setIsSubmitting(true)
-        await onSubmit(trimmed, { reviewPlan, documentIds })
+        await onSubmit(trimmed, { reviewPlan, documentIds, template })
         setIsSubmitting(false)
     }
 
@@ -69,6 +77,18 @@ function ResearchInput({ onSubmit, error, apiBase, token }) {
                         onKeyDown={handleKeyDown}
                         id="research-query-textarea"
                     />
+
+                    {templates.length > 0 && (
+                        <div className="template-picker">
+                            <label htmlFor="template-select">Report type</label>
+                            <select id="template-select" value={template} onChange={(e) => setTemplate(e.target.value)}>
+                                {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            </select>
+                            {chosen && template !== 'general' && (
+                                <span className="template-sections">Sections: {chosen.sections.join(' · ')}</span>
+                            )}
+                        </div>
+                    )}
 
                     <label className="review-toggle">
                         <input
