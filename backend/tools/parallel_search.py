@@ -9,12 +9,16 @@ writes the queries, so code can run them in parallel with no LLM in the loop.
 import asyncio
 import logging
 
+from backend.tools.research_tools import best_passage, read_page, search_arxiv, search_wikipedia
 from backend.tools.web_search import SearchUnavailableError, search_web
 
 logger = logging.getLogger(__name__)
 
 QUERIES_PER_SUBTASK = 2
-MAX_QUERIES = 8
+MAX_QUERIES = 12
+# Full pages read for the chosen web sources, to find the passage that answers
+# the query instead of the search engine's snippet.
+MAX_PAGES_READ = 10
 # The analyzer reads every source in one prompt, which must fit Groq's free
 # 8k tokens-per-minute budget alongside its answer.
 MAX_SOURCES = 20
@@ -27,25 +31,20 @@ async def fan_out_search(plan) -> tuple[str, list[dict], int]:
     Returns (sources_text, sources, failed_query_count). Sources are de-duplicated
     by URL and numbered [1], [2], ... so later agents can cite them.
     """
-    jobs = []  # (sub_task_title, query)
+    jobs = []  # (sub_task_title, query, tool)
     for sub_task in plan.sub_tasks:
         for query in sub_task.search_queries[:QUERIES_PER_SUBTASK]:
-            jobs.append((sub_task.title, query))
+            jobs.append((sub_task.title, query, "web"))
+        for tool in getattr(sub_task, "tools", []):
+            jobs.append((sub_task.title, sub_task.search_queries[0], tool))
     jobs = jobs[:MAX_QUERIES]
 
-    async def run(query):
-        try:
-            return await asyncio.to_thread(search_web, query)
-        except SearchUnavailableError as e:
-            logger.warning("Search failed for %r: %s", query, e)
-            return None
-
-    outcomes = await asyncio.gather(*(run(q) for _, q in jobs))
+    outcomes = await asyncio.gather(*(_run_tool(tool, q) for _, q, tool in jobs))
 
     seen = set()
     sources = []
     failed = 0
-    for (title, query), outcome in zip(jobs, outcomes):
+    for (title, query, tool), outcome in zip(jobs, outcomes):
         if outcome is None:
             failed += 1
             continue
@@ -61,15 +60,39 @@ async def fan_out_search(plan) -> tuple[str, list[dict], int]:
                 "query": query,
                 "title": r.get("title", "").strip(),
                 "url": url,
+                "tool": tool,
                 "content": r.get("content", "")[:EXCERPT_CHARS].strip(),
             })
 
     sources = _balanced_top(sources, MAX_SOURCES)
+    await _read_pages(sources)
 
     if not sources:
         raise SearchUnavailableError(f"No sources found for any of the {len(jobs)} planned queries.")
 
     return format_sources(sources), sources, failed
+
+
+async def _run_tool(tool: str, query: str):
+    """One search with one tool. Returns (provider, results) or None on failure;
+    a failing tool never stops the run."""
+    try:
+        if tool == "web":
+            return await asyncio.to_thread(search_web, query)
+        fn = {"wikipedia": search_wikipedia, "arxiv": search_arxiv}[tool]
+        return tool, await asyncio.to_thread(fn, query)
+    except Exception as e:   # includes SearchUnavailableError and HTTP errors
+        logger.warning("%s search failed for %r: %s", tool, query, str(e)[:120])
+        return None
+
+
+async def _read_pages(sources: list[dict]) -> None:
+    """Replace web snippets with the best-matching passage of the full page."""
+    web = [s for s in sources if s.get("tool") == "web"][:MAX_PAGES_READ]
+    pages = await asyncio.gather(*(asyncio.to_thread(read_page, s["url"]) for s in web))
+    for source, text in zip(web, pages):
+        if text and len(text) > len(source["content"]):
+            source["content"] = best_passage(text, source["query"], EXCERPT_CHARS)
 
 
 def format_sources(sources: list[dict]) -> str:

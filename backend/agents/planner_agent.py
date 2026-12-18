@@ -1,4 +1,6 @@
 from crewai import Agent, Task
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from backend.config import get_llm
@@ -8,6 +10,9 @@ class SubTask(BaseModel):
     title: str
     description: str
     search_queries: list[str] = Field(min_length=1, max_length=3)
+    # Extra sources beyond the web for this sub-task: "wikipedia" for background
+    # and definitions, "arxiv" for scientific or technical research.
+    tools: list[Literal["wikipedia", "arxiv"]] = Field(default_factory=list, max_length=2)
 
 
 class ResearchPlan(BaseModel):
@@ -45,13 +50,17 @@ def create_planner_task(agent, research_query):
             f"For each sub-task, provide:\n"
             f"1. A clear, specific title\n"
             f"2. A brief description of what to investigate\n"
-            f"3. Suggested search queries to find relevant information\n\n"
+            f"3. Suggested search queries to find relevant information\n"
+            f"4. Extra sources to search besides the web, if useful: 'wikipedia' for "
+            f"background and definitions, 'arxiv' for scientific or technical research. "
+            f"Leave it empty when the web is enough (news, products, policy).\n\n"
             f"Make sure the sub-tasks collectively cover the topic comprehensively "
             f"without significant overlap."
         ),
         expected_output=(
             "3-5 research sub-tasks, each with a specific title, a one-sentence "
-            "description of what to investigate, and 2 concise web search queries."
+            "description of what to investigate, 2 concise web search queries, and any extra "
+            "sources (wikipedia, arxiv)."
         ),
         # Structured output: the plan comes back as validated data, so code can
         # run the search queries directly instead of parsing free text.
