@@ -76,6 +76,7 @@ app.add_middleware(
 )
 
 
+PLAN_REVIEW_TIMEOUT = 300   # seconds to wait for the user to approve the plan
 _CHART_BLOCK = re.compile(r"## Visualization Data\s*```json\s*(\[.*?\])\s*```", re.S)
 
 
@@ -90,7 +91,7 @@ def _chart_from_analysis(analysis):
         return None
 
 
-async def execute_research(query, user_id, token, emit):
+async def execute_research(query, user_id, token, emit, review_plan=None):
     """Run the pipeline, send every event through `emit`, and save the result.
 
     Both the SSE and WebSocket endpoints use this, so transport and pipeline
@@ -143,7 +144,7 @@ async def execute_research(query, user_id, token, emit):
         })
 
     try:
-        result = await run_research(query, progress_callback)
+        result = await run_research(query, progress_callback, review_plan=review_plan)
     except asyncio.CancelledError:
         save({"status": "cancelled"})
         raise
@@ -236,30 +237,45 @@ async def research_socket(websocket: WebSocket):
         return
     token = start["token"]
 
-    run = asyncio.create_task(
-        execute_research(query, user.id, token, websocket.send_json)
-    )
+    # One reader for everything the client sends during the run: "cancel"
+    # stops it, "plan"/"approve" answer the plan review.
+    review_answers: asyncio.Queue = asyncio.Queue()
+    cancelled = asyncio.Event()
 
-    async def listen_for_cancel():
+    async def read_client():
         while True:
             message = await websocket.receive_json()
-            if message.get("type") == "cancel":
+            kind = message.get("type")
+            if kind == "cancel":
+                cancelled.set()
                 return
+            if kind in ("plan", "approve"):
+                await review_answers.put(message)
 
-    listener = asyncio.create_task(listen_for_cancel())
-    done, _ = await asyncio.wait({run, listener}, return_when=asyncio.FIRST_COMPLETED)
+    async def review_plan(plan):
+        await websocket.send_json({"agent": "planner", "status": "review", "plan": plan})
+        try:
+            answer = await asyncio.wait_for(review_answers.get(), timeout=PLAN_REVIEW_TIMEOUT)
+        except asyncio.TimeoutError:
+            return {}   # no answer: continue with the planner's plan
+        return {"plan": answer["plan"]} if answer.get("type") == "plan" and answer.get("plan") else {}
 
-    if listener in done:
+    run = asyncio.create_task(execute_research(
+        query, user.id, token, websocket.send_json,
+        review_plan=review_plan if start.get("review_plan") else None,
+    ))
+    reader = asyncio.create_task(read_client())
+    done, _ = await asyncio.wait({run, reader}, return_when=asyncio.FIRST_COMPLETED)
+
+    if reader in done:
         # The client cancelled, or the socket dropped (receive raised).
-        # Note: the agent step that is already running in a thread finishes,
-        # but no later step starts.
         run.cancel()
         try:
             await websocket.send_json({"agent": "run", "status": "cancelled"})
         except Exception:
             pass
     else:
-        listener.cancel()
+        reader.cancel()
 
     try:
         await websocket.close()

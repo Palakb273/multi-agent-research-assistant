@@ -30,6 +30,8 @@
  * agentStates object, and React re-renders only the changed agents.
  */
 
+import { useEffect, useState } from 'react'
+
 const AGENTS = [
     {
         key: 'planner',
@@ -63,7 +65,64 @@ const AGENTS = [
     },
 ]
 
-function AgentProgress({ query, agentStates, onCancel }) {
+/**
+ * Editable copy of the planner's output. Titles and queries can be changed,
+ * sub-tasks removed; Approve sends the result back and the paused run resumes.
+ */
+function PlanReview({ plan, onApprove }) {
+    const [draft, setDraft] = useState(plan)
+    useEffect(() => setDraft(plan), [plan])
+
+    const update = (i, changes) => setDraft(d => ({
+        ...d,
+        sub_tasks: d.sub_tasks.map((t, j) => (j === i ? { ...t, ...changes } : t)),
+    }))
+    const remove = (i) => setDraft(d => ({ ...d, sub_tasks: d.sub_tasks.filter((_, j) => j !== i) }))
+    const valid = draft.sub_tasks.length > 0 &&
+        draft.sub_tasks.every(t => t.title.trim() && t.search_queries.some(q => q.trim()))
+
+    return (
+        <div className="plan-review">
+            <h3>Review the research plan</h3>
+            <p className="plan-review-hint">Edit titles or search queries (one per line), or remove a sub-task, then approve.</p>
+            {draft.sub_tasks.map((t, i) => (
+                <div className="plan-task" key={i}>
+                    <div className="plan-task-head">
+                        <input
+                            value={t.title}
+                            onChange={(e) => update(i, { title: e.target.value })}
+                            aria-label={`Sub-task ${i + 1} title`}
+                        />
+                        {draft.sub_tasks.length > 1 && (
+                            <button type="button" onClick={() => remove(i)} aria-label={`Remove sub-task ${i + 1}`}>✕</button>
+                        )}
+                    </div>
+                    <textarea
+                        rows={Math.max(2, t.search_queries.length)}
+                        value={t.search_queries.join('\n')}
+                        onChange={(e) => update(i, { search_queries: e.target.value.split('\n').slice(0, 3) })}
+                        aria-label={`Sub-task ${i + 1} search queries`}
+                    />
+                </div>
+            ))}
+            <button
+                type="button"
+                className="new-research-btn"
+                disabled={!valid}
+                onClick={() => onApprove({
+                    ...draft,
+                    sub_tasks: draft.sub_tasks.map(t => ({
+                        ...t, search_queries: t.search_queries.map(q => q.trim()).filter(Boolean),
+                    })),
+                })}
+            >
+                Approve plan and start searching
+            </button>
+        </div>
+    )
+}
+
+function AgentProgress({ query, agentStates, onCancel, planReview = null, onApprovePlan }) {
     return (
         <div className="progress-container">
             <h2 className="progress-title">Agents at Work</h2>
@@ -97,13 +156,14 @@ function AgentProgress({ query, agentStates, onCancel }) {
                                         {state.status === 'waiting' && 'Waiting'}
                                         {state.status === 'active' && 'Running'}
                                         {state.status === 'done' && 'Complete'}
+                                        {state.status === 'review' && 'Needs your review'}
                                     </span>
                                 </div>
 
                                 <div className="agent-role">{agent.role}</div>
 
                                 {/* Status message — only shown for active and done agents */}
-                                {(state.status === 'active' || state.status === 'done') && state.message && (
+                                {['active', 'done', 'review'].includes(state.status) && state.message && (
                                     <div className="agent-status-text">
                                         {state.message.length > 200
                                             ? state.message.substring(0, 200) + '...'
@@ -116,6 +176,7 @@ function AgentProgress({ query, agentStates, onCancel }) {
                     )
                 })}
             </div>
+            {planReview && onApprovePlan && <PlanReview plan={planReview} onApprove={onApprovePlan} />}
             {onCancel && (
                 <button type="button" className="new-research-btn cancel-btn" onClick={onCancel}>
                     Cancel research

@@ -78,3 +78,46 @@ def test_cancel_stops_the_run(monkeypatch):
     event = asyncio.run(scenario())
     assert event.is_set()
     assert started == ["Senior Research Planner"]   # nothing started after the cancel
+
+
+def test_review_pauses_and_search_uses_the_edited_plan(fake_pipeline, monkeypatch):
+    fake_pipeline(unsupported=())
+    searched = []
+
+    async def recording_fan_out(plan):
+        searched.append([q for t in plan.sub_tasks for q in t.search_queries])
+        from tests.conftest import SOURCES
+        return "sources text", [dict(s) for s in SOURCES], 0
+
+    monkeypatch.setattr(graph, "fan_out_search", recording_fan_out)
+    shown = []
+
+    async def reviewer(plan):
+        shown.append(plan)
+        plan["sub_tasks"][0]["search_queries"] = ["my edited query"]
+        return {"plan": plan}
+
+    result = asyncio.run(crew.run_research("q", review_plan=reviewer))
+    assert len(shown) == 1                             # paused exactly once, after planning
+    assert searched == [["my edited query"]]          # the run resumed with the user's plan
+    assert result["plan"]["sub_tasks"][0]["search_queries"] == ["my edited query"]
+
+
+def test_approving_without_edits_keeps_the_plan(fake_pipeline):
+    fake_pipeline(unsupported=())
+
+    async def approve(plan):
+        return {}
+
+    result = asyncio.run(crew.run_research("q", review_plan=approve))
+    assert result["plan"]["sub_tasks"][0]["search_queries"] == ["q"]
+
+
+def test_invalid_edited_plan_is_rejected(fake_pipeline):
+    fake_pipeline(unsupported=())
+
+    async def bad(plan):
+        return {"plan": {"sub_tasks": []}}             # fails ResearchPlan validation
+
+    with pytest.raises(Exception):
+        asyncio.run(crew.run_research("q", review_plan=bad))

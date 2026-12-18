@@ -24,7 +24,11 @@ import operator
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
+import uuid
+
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 
 from backend.agents.analyzer_agent import create_analyzer_agent, create_analyzer_task, create_chart_task
 from backend.agents.critic_agent import create_critic_agent, create_critic_task, parse_queries
@@ -58,6 +62,7 @@ def merge_usage_by_node(a: dict, b: dict) -> dict:
 
 class ResearchState(TypedDict, total=False):
     query: str
+    review_plan: bool                              # pause for the user to approve the plan
     plan: dict
     sources: Annotated[list[dict], operator.add]   # nodes append; never overwrite
     sources_text: str
@@ -119,6 +124,26 @@ async def plan_node(state: ResearchState, config: RunnableConfig):
         raise ValueError("The planner did not return a valid research plan.")
     await notify("planner", "done", "\n".join(f"- {t.title}" for t in plan.sub_tasks))
     return {"plan": plan.model_dump(), "token_usage": usage}
+
+
+async def review_node(state: ResearchState, config: RunnableConfig):
+    """Human in the loop: pause so the user can edit or approve the plan.
+
+    interrupt() saves the graph's state in the checkpointer and stops the run;
+    the caller shows the plan to the user and resumes the graph with
+    Command(resume=<decision>). The decision is either {"plan": edited_plan}
+    or {} to keep the plan as it is.
+    """
+    from backend.agents.planner_agent import ResearchPlan
+    if not state.get("review_plan"):
+        return {}
+    decision = interrupt({"plan": state["plan"]}) or {}
+    if decision.get("plan"):
+        plan = ResearchPlan.model_validate(decision["plan"])   # never trust client input
+        notify, _ = _runtime(config)
+        await notify("planner", "done", "Plan edited by you:\n" + "\n".join(f"- {t.title}" for t in plan.sub_tasks))
+        return {"plan": plan.model_dump()}
+    return {}
 
 
 async def search_node(state: ResearchState, config: RunnableConfig):
@@ -298,14 +323,18 @@ def _tracked(name, fn):
     return node
 
 
+_checkpointer = InMemorySaver()
+
+
 def build_graph():
     g = StateGraph(ResearchState)
-    for name, fn in [("plan", plan_node), ("search", search_node), ("analyze", analyze_node),
+    for name, fn in [("plan", plan_node), ("review", review_node), ("search", search_node), ("analyze", analyze_node),
                      ("write", write_node), ("verify", verify_node), ("critic", critic_node),
                      ("revise", revise_node), ("finalize", finalize_node)]:
         g.add_node(name, _tracked(name, fn))
     g.add_edge(START, "plan")
-    g.add_edge("plan", "search")
+    g.add_edge("plan", "review")
+    g.add_edge("review", "search")
     g.add_edge("search", "analyze")
     g.add_edge("analyze", "write")
     g.add_edge("write", "verify")
@@ -313,13 +342,31 @@ def build_graph():
     g.add_conditional_edges("critic", route_after_critic, ["revise", "finalize"])
     g.add_conditional_edges("revise", route_after_revise, ["verify", "finalize"])
     g.add_edge("finalize", END)
-    return g.compile()
+    # The checkpointer stores each run's state after every node, which is what
+    # lets a paused run (review) resume where it stopped.
+    return g.compile(checkpointer=_checkpointer)
 
 
 research_graph = build_graph()
 
 
-async def run_graph(query: str, notify, cancel_event) -> dict[str, Any]:
-    config = {"configurable": {"notify": notify, "cancel_event": cancel_event}}
-    final = await research_graph.ainvoke({"query": query, "sources": [], "token_usage": {}}, config)
-    return final
+async def run_graph(query: str, notify, cancel_event, review_plan=None) -> dict[str, Any]:
+    """Run the graph to the end. If `review_plan` (an async function taking the
+    plan and returning a decision) is given, the run pauses after planning and
+    resumes with the user's decision."""
+    thread_id = str(uuid.uuid4())
+    config = {"configurable": {"notify": notify, "cancel_event": cancel_event, "thread_id": thread_id}}
+    try:
+        result = await research_graph.ainvoke(
+            {"query": query, "review_plan": review_plan is not None, "sources": [], "token_usage": {}},
+            config,
+        )
+        while result.get("__interrupt__"):
+            payload = result["__interrupt__"][0].value
+            decision = await review_plan(payload["plan"]) or {}
+            # Never resume with an empty value: LangGraph treats {} as "no
+            # answer yet" and pauses again, which looped forever.
+            result = await research_graph.ainvoke(Command(resume={"approved": True, **decision}), config)
+        return result
+    finally:
+        _checkpointer.delete_thread(thread_id)   # in-memory: free the run's saved state

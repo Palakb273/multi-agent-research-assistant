@@ -99,7 +99,8 @@ def _kickoff_with_retries(agent, task, cancel_event: threading.Event):
                 time.sleep(0.5)
 
 
-async def run_research(query, progress_callback=None, cancel_event: threading.Event | None = None):
+async def run_research(query, progress_callback=None, cancel_event: threading.Event | None = None,
+                       review_plan=None):
     """Run the research graph (see graph.py) and return its results.
 
     `cancel_event` lets the caller stop the run: a before-LLM-call hook blocks
@@ -115,7 +116,7 @@ async def run_research(query, progress_callback=None, cancel_event: threading.Ev
             await progress_callback(agent_name, status, data)
 
     try:
-        state = await run_graph(query, notify, cancel_event)
+        state = await run_graph(query, notify, cancel_event, review_plan)
     except asyncio.CancelledError:
         # The awaiting coroutine was cancelled; tell the worker thread to stop too.
         cancel_event.set()

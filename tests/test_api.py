@@ -71,3 +71,25 @@ def test_repeated_question_returns_saved_report(monkeypatch):
     done = events[-1]
     assert done["agent"] == "complete" and done["cached"] is True
     assert done["report"] == "# Saved" and done["chart_data"] == [{"label": "x", "value": 2}]
+
+
+def test_websocket_plan_review_round_trip(client, monkeypatch):
+    monkeypatch.setattr(sc, "find_recent_report", lambda *a, **k: None)
+    monkeypatch.setattr(sc, "log_research_task", lambda *a: {"id": "t9"})
+    monkeypatch.setattr(sc, "update_research_task", lambda *a: None)
+
+    async def fake_run(query, progress_callback, review_plan=None):
+        decision = await review_plan({"sub_tasks": [{"title": "A", "search_queries": ["q"]}]})
+        return {"report": f"used {decision['plan']['sub_tasks'][0]['search_queries'][0]}"}
+
+    monkeypatch.setattr(main, "run_research", fake_run)
+    with client.websocket_connect("/ws/research") as ws:
+        ws.send_json({"type": "start", "token": "good", "query": "q", "review_plan": True})
+        assert ws.receive_json()["agent"] == "run"                   # started
+        review = ws.receive_json()
+        assert review["status"] == "review" and review["plan"]["sub_tasks"][0]["title"] == "A"
+        edited = review["plan"]
+        edited["sub_tasks"][0]["search_queries"] = ["edited"]
+        ws.send_json({"type": "plan", "plan": edited})
+        done = ws.receive_json()
+    assert done["agent"] == "complete" and done["report"] == "used edited"

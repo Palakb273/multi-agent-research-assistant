@@ -130,7 +130,7 @@ function App() {
         })
     }
 
-    const startResearch = async (researchQuery) => {
+    const startResearch = async (researchQuery, { reviewPlan = false } = {}) => {
         if (!session) return;
 
         const key = crypto.randomUUID()
@@ -143,6 +143,7 @@ function App() {
                 agentStates: freshAgentStates(),
                 report: '',
                 chartData: null,
+                planReview: null,
             },
         }))
         setError(null)
@@ -157,7 +158,9 @@ function App() {
 
         ws.onopen = () => {
             // Browsers can't send headers on a WebSocket, so the token goes in the first message.
-            ws.send(JSON.stringify({ type: 'start', token: session.access_token, query: researchQuery }))
+            ws.send(JSON.stringify({
+                type: 'start', token: session.access_token, query: researchQuery, review_plan: reviewPlan,
+            }))
         }
 
         ws.onmessage = (msg) => {
@@ -173,6 +176,15 @@ function App() {
             delete socketsRef.current[key]
             if (!finished) failRun(key, e.reason || 'Connection to the server was lost')
         }
+    }
+
+    // Send the (possibly edited) plan back so the paused run continues.
+    const approvePlan = (key, plan) => {
+        const ws = socketsRef.current[key]
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'plan', plan }))
+        }
+        updateRun(key, { planReview: null })
     }
 
     const cancelResearch = (key) => {
@@ -199,6 +211,18 @@ function App() {
         if (agent === 'run' && status === 'started') {
             updateRun(key, { taskId: task_id })
             fetchHistory() // show the in-progress row in the sidebar
+            return
+        }
+
+        if (agent === 'planner' && status === 'review') {
+            setRuns(prev => prev[key] ? {
+                ...prev,
+                [key]: {
+                    ...prev[key],
+                    planReview: event.plan,
+                    agentStates: { ...prev[key].agentStates, planner: { status: 'review', message: 'Waiting for you to review the plan' } },
+                },
+            } : prev)
             return
         }
 
@@ -360,6 +384,8 @@ function App() {
                         query={viewedRun.query}
                         agentStates={viewedRun.agentStates}
                         onCancel={() => cancelResearch(viewRunKey)}
+                        planReview={viewedRun.planReview}
+                        onApprovePlan={(plan) => approvePlan(viewRunKey, plan)}
                     />
                 )}
 

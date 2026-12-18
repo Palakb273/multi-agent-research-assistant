@@ -30,13 +30,14 @@ const SUGGESTED_TOPICS = [
 function ResearchInput({ onSubmit, error }) {
     const [inputValue, setInputValue] = useState('')
     const [isSubmitting, setIsSubmitting] = useState(false)
+    const [reviewPlan, setReviewPlan] = useState(false)
 
     const handleSubmit = async () => {
         const trimmed = inputValue.trim()
         if (!trimmed || isSubmitting) return
 
         setIsSubmitting(true)
-        await onSubmit(trimmed)
+        await onSubmit(trimmed, { reviewPlan })
         setIsSubmitting(false)
     }
 
@@ -66,6 +67,16 @@ function ResearchInput({ onSubmit, error }) {
                         onKeyDown={handleKeyDown}
                         id="research-query-textarea"
                     />
+
+                    <label className="review-toggle">
+                        <input
+                            type="checkbox"
+                            checked={reviewPlan}
+                            onChange={(e) => setReviewPlan(e.target.checked)}
+                            id="review-plan-toggle"
+                        />
+                        Let me review the research plan before searching
+                    </label>
 
                     <div className="research-input-footer">
                         <span className="char-count">
