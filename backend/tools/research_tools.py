@@ -89,10 +89,14 @@ def best_passage(text: str, query: str, size: int = 450) -> str:
         return text
     want = _terms(query)
     starts = [0] + [m.end() for m in re.finditer(r"[.!?]\s+", text)]
-    best, best_score = text[:size], -1
+    best, best_score = text[:size], (-1, 0)
     for start in starts:
         window = text[start:start + size]
-        score = len(want & _terms(window))
+        overlap = len(want & _terms(window))
+        # Ties go to the window whose first matching word comes soonest, so a
+        # passage doesn't open with an unrelated sentence.
+        first = min((i for i, w in enumerate(WORD.findall(window.lower())) if w in want), default=size)
+        score = (overlap, -first)
         if score > best_score:
             best, best_score = window, score
     return best.strip()
