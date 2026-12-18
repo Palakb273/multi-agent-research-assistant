@@ -27,3 +27,4 @@ pydantic==2.12.5
 
 # Utilities
 python-dotenv==1.2.4
+mcp==1.30.0

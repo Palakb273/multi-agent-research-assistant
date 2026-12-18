@@ -117,6 +117,24 @@ docker compose --env-file frontend/.env up --build
 ```
 The app runs on http://localhost:5173 and the API on http://localhost:8000. The backend image runs as a non-root user and has a health check.
 
+**Use it from an MCP client.** [`backend/mcp_server.py`](backend/mcp_server.py) exposes the agents over the Model Context Protocol, so AI assistants and editors such as Cursor or VS Code can call them as tools:
+- `research(question)`: the full pipeline, returning a cited, verified Markdown report.
+- `search_sources(question)`: parallel web, Wikipedia and arXiv search only, fast and using no LLM quota.
+
+Add it to your client's MCP config (paths are examples):
+```json
+{
+  "mcpServers": {
+    "research-assistant": {
+      "command": "C:/path/to/multi-agent-research-assistant/.venv/Scripts/python.exe",
+      "args": ["-m", "backend.mcp_server"],
+      "cwd": "C:/path/to/multi-agent-research-assistant"
+    }
+  }
+}
+```
+It reads `GROQ_API_KEY` and `TAVILY_API_KEY` from `.env`; MCP runs are local and not saved to any user's history.
+
 **4. Tests.**
 ```bash
 pip install -r requirements-dev.txt
