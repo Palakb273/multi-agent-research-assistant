@@ -382,6 +382,47 @@ async def get_research(task_id: str, auth_data=Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+@app.post("/api/research/{task_id}/share")
+async def share_research(task_id: str, auth=Depends(get_current_user)):
+    """Create a public link for one of your completed reports."""
+    _, token = auth
+    if not _UUID.match(task_id):
+        raise HTTPException(status_code=404, detail="Report not found")
+    from backend.supabase_client import set_share
+    share_id = await asyncio.to_thread(set_share, task_id, token, True)
+    if not share_id:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return {"share_id": share_id}
+
+
+@app.delete("/api/research/{task_id}/share")
+async def unshare_research(task_id: str, auth=Depends(get_current_user)):
+    """Turn a share link off; the old link stops working."""
+    _, token = auth
+    if not _UUID.match(task_id):
+        raise HTTPException(status_code=404, detail="Report not found")
+    from backend.supabase_client import set_share
+    if await asyncio.to_thread(set_share, task_id, token, False) is False:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return {"shared": False}
+
+
+@app.get("/api/shared/{share_id}")
+async def shared_report(share_id: str):
+    """Public: read a shared report. Returns only the question, report and chart."""
+    if not _UUID.match(share_id.lower()):
+        raise HTTPException(status_code=404, detail="Shared report not found")
+    from backend.supabase_client import get_shared_report
+    row = await asyncio.to_thread(get_shared_report, share_id.lower())
+    if not row:
+        raise HTTPException(status_code=404, detail="Shared report not found")
+    return {"query": row["query"], "report": row["report"], "created_at": row["created_at"],
+            "chart_data": _chart_from_analysis(row.get("analysis") or "")}
+
+
 @app.get("/api/health")
 async def health_check():
     return {"status": "healthy", "service": "multi-agent-research-assistant"}

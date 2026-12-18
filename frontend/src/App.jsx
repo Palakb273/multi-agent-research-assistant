@@ -329,6 +329,19 @@ function App() {
         setTimeout(() => setCopyToast(false), 2000)
     }
 
+    // Create a public link for a saved report and copy it.
+    const shareReport = async (taskId) => {
+        const res = await fetch(`${API_BASE}/api/research/${taskId}/share`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${session?.access_token}` },
+        })
+        if (!res.ok) throw new Error('Could not create a share link')
+        const { share_id } = await res.json()
+        const link = `${window.location.origin}/share/${share_id}`
+        navigator.clipboard.writeText(link)
+        return link
+    }
+
     const handleLogout = async () => {
         await supabase.auth.signOut()
     }
@@ -406,6 +419,7 @@ function App() {
                         tokenUsage={viewedRun.tokenUsage}
                         onNewResearch={startNew}
                         onCopy={() => copyText(viewedRun.report)}
+                        onShare={viewedRun.taskId ? () => shareReport(viewedRun.taskId) : null}
                     />
                 )}
 

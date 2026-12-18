@@ -198,5 +198,6 @@ evals/
 
 - Every API and WebSocket request is authenticated with the user's Supabase token; database calls run as that user, so Row Level Security limits them to their own rows.
 - CORS accepts only the configured frontend origins.
+- **Share links:** a report is shared through a random link (`/share/<id>`). Anonymous users can read only that report, through a `SECURITY DEFINER` function that returns the public fields; there is no policy letting them query the table, so shared reports can't be listed. The owner can turn a link off (run [`backend/migrations/004_share_links.sql`](backend/migrations/004_share_links.sql) on an existing database).
 - **Prompt-injection defence** ([`backend/tools/safety.py`](backend/tools/safety.py)): web pages and PDFs are untrusted. Sentences that address an AI with instructions are removed, fake prompt markup is stripped, every source is wrapped in `<source>` tags that agents are told to treat as data only, and the final report loses any image, HTML or link that doesn't point at a real source (blocking redirection and image-based data leaks). Cleaned sources are counted and shown to the user. The pattern filter is a heuristic; the tagging and output check limit what gets past it.
 - Secrets live in environment variables; `.env` files are git-ignored.

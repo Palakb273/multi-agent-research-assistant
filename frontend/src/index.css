@@ -1373,3 +1373,8 @@ a:hover {
 .run-span-track { position: relative; height: 8px; background: rgba(255, 255, 255, 0.06); border-radius: 4px; overflow: hidden; }
 .run-span-bar { position: absolute; top: 0; bottom: 0; background: #6366f1; border-radius: 4px; }
 .run-span-meta { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Shared report page */
+.shared-page { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+.shared-banner { font-size: 13px; color: var(--text-muted); margin-bottom: 12px; }
+.shared-message { max-width: 600px; margin: 80px auto; text-align: center; color: var(--text-muted); }

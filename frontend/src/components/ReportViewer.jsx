@@ -19,6 +19,7 @@
  * AND expose us to XSS attacks if the LLM output contains malicious HTML.
  */
 
+import { useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import html2canvas from 'html2canvas'
@@ -59,7 +60,19 @@ function RunDetails({ trace, tokenUsage }) {
     )
 }
 
-function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, cached = false, safety = null, trace = null, tokenUsage = null }) {
+function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, cached = false, safety = null, trace = null, tokenUsage = null, onShare = null }) {
+    const [shareState, setShareState] = useState('')
+    const handleShare = async () => {
+        setShareState('Creating link…')
+        try {
+            await onShare()
+            setShareState('Link copied')
+        } catch {
+            setShareState('Could not share')
+        }
+        setTimeout(() => setShareState(''), 3000)
+    }
+
 
     const handleExportPDF = async () => {
         const element = document.getElementById('report-content-export');
@@ -191,6 +204,11 @@ function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, 
                     >
                         📋 Copy
                     </button>
+                    {onShare && (
+                        <button className="report-action-btn" onClick={handleShare} id="share-report-btn">
+                            🔗 {shareState || 'Share'}
+                        </button>
+                    )}
                     <button
                         className="report-action-btn"
                         onClick={onNewResearch}

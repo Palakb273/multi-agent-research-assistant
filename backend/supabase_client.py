@@ -249,3 +249,27 @@ def load_chunks(document_ids, token):
             r["document_name"] = docs[doc_id]
         chunks.extend(rows)
     return chunks
+
+
+def set_share(task_id, token, enabled=True):
+    """Give a report a random share_id (or remove it). RLS means only the
+    report's owner can update it; returns the share_id, or False if the
+    report wasn't found or isn't theirs."""
+    import uuid
+    share_id = str(uuid.uuid4()) if enabled else None
+    supabase = get_user_supabase(token)
+    result = (supabase.table("research_tasks").update({"share_id": share_id})
+              .eq("id", task_id).eq("status", "completed").execute())
+    if not result.data:
+        return False
+    return share_id
+
+
+def get_shared_report(share_id):
+    """Read one shared report without logging in, through the SECURITY DEFINER
+    function (see migrations/004_share_links.sql)."""
+    from supabase import create_client, ClientOptions
+    client = create_client(os.environ.get("SUPABASE_URL"), os.environ.get("SUPABASE_KEY"),
+                           options=ClientOptions(postgrest_client_timeout=10))
+    result = client.rpc("get_shared_report", {"p_share_id": share_id}).execute()
+    return result.data[0] if result.data else None

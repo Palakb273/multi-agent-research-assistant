@@ -93,3 +93,35 @@ def test_websocket_plan_review_round_trip(client, monkeypatch):
         ws.send_json({"type": "plan", "plan": edited})
         done = ws.receive_json()
     assert done["agent"] == "complete" and done["report"] == "used edited"
+
+
+TASK = "11111111-2222-3333-4444-555555555555"
+SHARE = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+AUTH = {"Authorization": "Bearer good"}
+
+
+def test_share_link_round_trip(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(sc, "set_share", lambda t, tok, on=True: calls.append((t, tok, on)) or (SHARE if on else None))
+    monkeypatch.setattr(sc, "get_shared_report", lambda s: {
+        "query": "q", "report": "# R", "created_at": "2026-12-19",
+        "analysis": 'x\n## Visualization Data\n```json\n[{"label": "a", "value": 1}]\n```'} if s == SHARE else None)
+
+    assert client.post(f"/api/research/{TASK}/share").status_code in (401, 403)   # must log in
+    assert client.post(f"/api/research/{TASK}/share", headers=AUTH).json() == {"share_id": SHARE}
+    assert calls[-1] == (TASK, "good", True)                                     # uses the user's token (RLS)
+
+    public = client.get(f"/api/shared/{SHARE}").json()                           # no login needed
+    assert public["report"] == "# R" and public["chart_data"] == [{"label": "a", "value": 1}]
+    assert "analysis" not in public                                              # only public fields
+
+    assert client.delete(f"/api/research/{TASK}/share", headers=AUTH).json() == {"shared": False}
+
+
+def test_share_rejects_bad_ids_and_other_users_reports(client, monkeypatch):
+    monkeypatch.setattr(sc, "set_share", lambda *a, **k: False)                 # RLS: not this user's
+    monkeypatch.setattr(sc, "get_shared_report", lambda s: None)
+    assert client.post(f"/api/research/{TASK}/share", headers=AUTH).status_code == 404
+    assert client.post("/api/research/not-a-uuid/share", headers=AUTH).status_code == 404
+    assert client.get("/api/shared/' OR 1=1 --").status_code == 404
+    assert client.get(f"/api/shared/{SHARE}").status_code == 404

@@ -121,3 +121,19 @@ CREATE POLICY "Users can add their own chunks" ON document_chunks
     FOR INSERT WITH CHECK (auth.uid() = user_id);
 CREATE POLICY "Users can delete their own chunks" ON document_chunks
     FOR DELETE USING (auth.uid() = user_id);
+ALTER TABLE research_tasks ADD COLUMN IF NOT EXISTS share_id UUID UNIQUE;
+
+CREATE OR REPLACE FUNCTION get_shared_report(p_share_id UUID)
+RETURNS TABLE (query TEXT, report TEXT, analysis TEXT, created_at TIMESTAMPTZ)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT query, report, analysis, created_at
+    FROM research_tasks
+    WHERE share_id = p_share_id AND status = 'completed'
+$$;
+
+REVOKE ALL ON FUNCTION get_shared_report(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION get_shared_report(UUID) TO anon, authenticated;
