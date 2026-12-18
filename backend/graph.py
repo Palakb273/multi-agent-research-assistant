@@ -29,7 +29,7 @@ from langgraph.graph import END, START, StateGraph
 from backend.agents.analyzer_agent import create_analyzer_agent, create_analyzer_task, create_chart_task
 from backend.agents.critic_agent import create_critic_agent, create_critic_task, parse_queries
 from backend.agents.planner_agent import create_planner_agent, create_planner_task
-from backend.agents.writer_agent import create_revision_task, create_writer_agent, create_writer_task
+from backend.agents.writer_agent import apply_revisions, create_revision_task, create_writer_agent, create_writer_task
 from backend.crew import RunCancelled, _run_step
 from backend.tools.citations import (
     MAX_CLAIMS, VERIFY_BATCH, apply_verdicts, create_verifier_agent, create_verify_task,
@@ -231,10 +231,12 @@ async def revise_node(state: ResearchState, config: RunnableConfig):
         out, usage = await _step(
             config, "critic",
             f"Revising {len(unsupported)} claims with {len(state['critic_queries'])} follow-up searches...",
-            writer, create_revision_task(writer, state["draft"], unsupported, _source_index(state["sources"])),
+            writer, create_revision_task(writer, unsupported, _source_index(state["sources"])),
         )
-        return {"draft": strip_own_references(str(out)), "revisions": state.get("revisions", 0) + 1,
-                "token_usage": usage}
+        draft, changed = apply_revisions(state["draft"], unsupported, str(out))
+        if not changed:
+            return {"critic_error": "The revision returned no usable replacements.", "token_usage": usage}
+        return {"draft": draft, "revisions": state.get("revisions", 0) + 1, "token_usage": usage}
     except (RunCancelled, asyncio.CancelledError):
         raise
     except Exception as e:

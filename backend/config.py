@@ -60,6 +60,9 @@ ROLE_MODELS = {
     "search": GROQ_MODEL_FAST,
     "analyzer": GROQ_MODEL_FAST,
     "writer": GROQ_MODEL,
+    # On the same draft and sources, the 20b model rejected 3 of 16 citations
+    # that the 120b model (correctly) accepted, and never the reverse.
+    "verifier": GROQ_MODEL,
 }
 
 def get_llm(role: str = "writer"):

@@ -69,7 +69,7 @@ def create_verifier_agent():
         goal="Check whether each claim is supported by the source excerpts it cites.",
         backstory=("You are a strict fact-checker. A claim is supported only if the cited "
                    "excerpt states it or clearly implies it. General knowledge does not count."),
-        llm=get_llm("analyzer"),
+        llm=get_llm("verifier"),
         max_iter=2,
         verbose=True,
     )

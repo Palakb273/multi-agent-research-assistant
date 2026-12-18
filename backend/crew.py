@@ -20,7 +20,7 @@ class RateLimitExhausted(Exception):
 
 # A per-minute limit resets quickly, so short waits are retried here. A daily
 # limit can mean a wait of many minutes: fail fast with a clear message instead.
-MAX_WAIT_SECONDS = 90  # per-minute limits clear within 60s; daily limits take far longer
+MAX_WAIT_SECONDS = 150  # per-minute waits seen up to ~2 min; daily limits take far longer
 MAX_RATE_LIMIT_RETRIES = 3
 _RETRY_IN = re.compile(r"try again in (?:(\d+)m)?([\d.]+)s", re.IGNORECASE)
 

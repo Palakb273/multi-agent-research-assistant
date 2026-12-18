@@ -1,3 +1,4 @@
+import re
 from crewai import Agent, Task
 from backend.config import get_llm
 
@@ -64,6 +65,9 @@ def create_writer_task(agent, research_query, analysis_output, source_index):
             f"sentence that states a fact, statistic or finding. Cite only numbers from the "
             f"source list above, and only when that source says it. Do NOT write a References "
             f"section; it is added automatically from the real sources.\n\n"
+            f"Numbers: never state a statistic, percentage or figure unless it appears in a "
+            f"source excerpt above. If the sources give no number, describe the effect in "
+            f"words instead (e.g. 'substantially reduces' rather than 'reduces by 40%').\n\n"
             f"Use proper Markdown formatting: headers (##), bullet points, bold text, "
             f"and blockquotes for important quotes. Make the report engaging and "
             f"accessible to a general audience while maintaining academic rigor."
@@ -83,21 +87,40 @@ def create_writer_task(agent, research_query, analysis_output, source_index):
     )
 
 
-def create_revision_task(agent, draft, unsupported, source_index):
-    """Fix only the sentences the verifier flagged, using any sources (including
-    the critic's follow-up results). Everything else stays as written."""
-    listed = "\n".join(f"- {c['raw']}" for c in unsupported)
+def create_revision_task(agent, unsupported, source_index):
+    """Fix only the flagged sentences. The model returns one replacement line per
+    sentence and code swaps them in (see apply_revisions), so the rest of the
+    report cannot change. An earlier version asked for the whole report back and
+    the model cut it from ~2,000 to ~700 words."""
+    listed = "\n".join(f"{i}. {c['raw'].strip()}" for i, c in enumerate(unsupported, 1))
     return Task(
         description=(
-            f"Here is a research report draft:\n\n{draft}\n\n"
-            f"A fact-checker found that these sentences are NOT supported by the sources "
-            f"they cite:\n{listed}\n\n"
+            f"A fact-checker found that these report sentences are NOT supported by the "
+            f"sources they cite:\n{listed}\n\n"
             f"Sources you may cite (use ONLY these numbers):\n{source_index}\n\n"
-            f"Return the full report with only those sentences fixed. For each one: if a "
-            f"source above supports it, cite that source number instead; otherwise rewrite "
-            f"it so it says only what a source supports, or remove it. Keep every other "
-            f"sentence, heading and citation exactly as it is. Do NOT add a References section."
+            f"Rewrite each sentence so it says only what a source supports, and cite that "
+            f"source as [n]. Drop any number that no source excerpt states. If no source "
+            f"supports the sentence at all, answer DELETE for it.\n"
+            f"Answer with one line per sentence and nothing else, in the form:\n"
+            f"1: <rewritten sentence with [n]>\n2: DELETE"
         ),
-        expected_output="The full revised Markdown report, without a References section.",
+        expected_output="One line per sentence number: '<number>: <rewritten sentence>' or '<number>: DELETE'.",
         agent=agent,
     )
+
+
+REVISION_LINE = re.compile(r"^\s*(\d+)\s*[:.)]\s*(.+?)\s*$", re.M)
+
+
+def apply_revisions(draft: str, unsupported: list[dict], answer: str) -> tuple[str, int]:
+    """Swap each flagged sentence for its replacement. Returns (draft, changed)."""
+    replacements = {int(n): text for n, text in REVISION_LINE.findall(answer)}
+    changed = 0
+    for i, claim in enumerate(unsupported, 1):
+        new = replacements.get(i)
+        if not new or claim["raw"] not in draft:
+            continue
+        new = "" if new.strip().upper().startswith("DELETE") else new.strip()
+        draft = draft.replace(claim["raw"], new, 1)
+        changed += 1
+    return re.sub(r"[ \t]{2,}", " ", draft), changed

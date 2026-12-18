@@ -52,9 +52,9 @@ Measured with [`evals/run_baseline.py`](evals/run_baseline.py) on questions from
 | Median time per report | 157 s | 31 s (parallel search) |
 | Search step | ~55 s (agent loop) | ~2 s (parallel fan-out) |
 | Tokens per report | ~70k | ~20k |
-| Citation precision (share of cited sentences supported by their source) | not measured | 29% → 63% (writer sees source excerpts, batched verification) |
+| Citation precision (share of cited sentences supported by their source) | 29% | 64% (writer sees source excerpts, no unsourced numbers, verifier on the larger model) |
 
-Citation precision after the critic loop: pending a full benchmark run.
+When the critic loop runs, it rewrites only the flagged sentences; in the latest benchmark it cut unsupported claims from 6 to 4 on one question while keeping the report's length. With all agents active, a report takes about 2.5–4 minutes on the free tier, because each model call waits under Groq's per-minute token limit.
 
 ---
 
