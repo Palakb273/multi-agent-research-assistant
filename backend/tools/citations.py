@@ -17,6 +17,7 @@ import re
 from crewai import Agent, Task
 
 from backend.config import get_llm
+from backend.tools.safety import UNTRUSTED_NOTE, wrap_source
 
 CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 # A model's own References / Sources section, which we replace with ours.
@@ -77,13 +78,13 @@ def create_verifier_agent():
 
 def create_verify_task(agent, claims: list[dict], sources: dict[int, dict]):
     used = sorted({i for c in claims for i in c["sources"] if i in sources})
-    excerpts = "\n\n".join(f"[{i}] {sources[i]['title']}\n{sources[i]['content'][:EXCERPT_CHARS]}"
+    excerpts = "\n\n".join(wrap_source(i, sources[i]["title"], sources[i]["content"][:EXCERPT_CHARS])
                            for i in used)
     listed = "\n".join(f"{c['id']}. {c['text']} (cites {', '.join(map(str, c['sources']))})"
                        for c in claims)
     return Task(
         description=(
-            f"Source excerpts:\n{excerpts}\n\n"
+            f"{UNTRUSTED_NOTE}\n\nSource excerpts:\n{excerpts}\n\n"
             f"Claims:\n{listed}\n\n"
             f"For every claim, decide whether the excerpt(s) it cites support it. "
             f"Answer with one line per claim and nothing else, in the form:\n"

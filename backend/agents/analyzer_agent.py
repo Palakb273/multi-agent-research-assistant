@@ -2,6 +2,7 @@
 from crewai import Agent, Task
 from pydantic import BaseModel, Field
 from backend.config import get_llm
+from backend.tools.safety import UNTRUSTED_NOTE
 
 
 def create_analyzer_agent():
@@ -42,7 +43,7 @@ def create_analyzer_task(agent, search_output):
     return Task(
         description=(
             f"Analyze the following research sources and extract meaningful insights:\n\n"
-            f"Sources (numbered, cite them as [n]):\n{search_output}\n\n"
+            f"{UNTRUSTED_NOTE}\n\nSources (cite them as [n] using the source id):\n{search_output}\n\n"
             f"Your analysis should:\n"
             f"1. Identify the 3-5 most important findings across all sources\n"
             f"2. Find common themes and patterns\n"

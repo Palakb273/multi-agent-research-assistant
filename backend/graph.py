@@ -41,6 +41,7 @@ from backend.tools.citations import (
 )
 from backend.tools.parallel_search import fan_out_search, follow_up_search, format_sources
 from backend.rag.retrieval import hybrid_search
+from backend.tools.safety import clean_report, sanitize_source, wrap_source
 
 # Critic loop budget. One revision round fits the free tier's daily quota;
 # more rounds cost a full report rewrite each.
@@ -81,6 +82,7 @@ class ResearchState(TypedDict, total=False):
     critic_error: str | None
     report: str
     citation_check: dict
+    safety: dict
     token_usage: Annotated[dict, merge_usage]
     usage_by_node: Annotated[dict, merge_usage_by_node]   # where the tokens go
 
@@ -105,7 +107,7 @@ async def _step(config, agent_name, message, agent, task):
 def _source_index(sources):
     # Titles alone made the writer guess which number fits a claim; a short
     # excerpt shows what each source actually says.
-    return "\n".join(f"[{x['id']}] {x['title']}: {x['content'][:220]}" for x in sources)
+    return "\n".join(wrap_source(x["id"], x["title"], x["content"][:220]) for x in sources)
 
 
 def _unsupported(state):
@@ -190,12 +192,12 @@ def _search_documents(plan, chunks, _offset):
             if key in seen:
                 continue
             seen.add(key)
-            found.append({
+            found.append(sanitize_source({
                 "id": 0, "sub_task": task.title, "query": query, "tool": "document",
                 "title": f"{c['document_name']}, page {c['page']}",
                 "url": f"#document-{c['document_id']}-page-{c['page']}-{c['chunk_index']}",
                 "content": c["content"][:450],
-            })
+            }))
     return found
 
 
@@ -325,9 +327,14 @@ async def finalize_node(state: ResearchState, config: RunnableConfig):
                      f"Revised the draft: unsupported claims {state.get('unsupported_before', 0)} → {unsupported}")
     else:
         await notify("critic", "done", "Citations held up; no revision needed.")
-    report, check = apply_verdicts(state["draft"], state["claims"], state.get("verdicts"), state["sources"])
+    # Output check: drop images and links the model added that aren't sources.
+    draft, removed = clean_report(state["draft"], {s["url"] for s in state["sources"]})
+    claims = [c for c in state["claims"] if c["raw"] in draft]
+    report, check = apply_verdicts(draft, claims, state.get("verdicts"), state["sources"])
+    safety = {"flagged_sources": sum(1 for s in state["sources"] if s.get("flagged")),
+              "removed_from_report": removed}
     await notify("writer", "done", report)
-    return {"report": report, "citation_check": check}
+    return {"report": report, "citation_check": check, "safety": safety}
 
 
 # ----- routers ----------------------------------------------------------------

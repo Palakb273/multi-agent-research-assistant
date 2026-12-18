@@ -244,6 +244,7 @@ function App() {
                 chartData: eventChartData || null,
                 taskId: task_id,
                 cached: Boolean(event.cached),
+                safety: event.safety || null,
             })
             fetchHistory()
             return
@@ -398,6 +399,7 @@ function App() {
                         query={viewedRun.query}
                         chartData={viewedRun.chartData}
                         cached={viewedRun.cached}
+                        safety={viewedRun.safety}
                         onNewResearch={startNew}
                         onCopy={() => copyText(viewedRun.report)}
                     />

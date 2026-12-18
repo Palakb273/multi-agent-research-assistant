@@ -10,6 +10,7 @@ import asyncio
 import logging
 
 from backend.tools.research_tools import best_passage, read_page, search_arxiv, search_wikipedia
+from backend.tools.safety import sanitize_source, wrap_source
 from backend.tools.web_search import SearchUnavailableError, search_web
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,8 @@ async def fan_out_search(plan) -> tuple[str, list[dict], int]:
 
     sources = _balanced_top(sources, MAX_SOURCES)
     await _read_pages(sources)
+    for source in sources:
+        sanitize_source(source)   # prompt-injection defence (see safety.py)
 
     if not sources:
         raise SearchUnavailableError(f"No sources found for any of the {len(jobs)} planned queries.")
@@ -102,7 +105,7 @@ def format_sources(sources: list[dict]) -> str:
         if s["sub_task"] != current:
             current = s["sub_task"]
             lines.append(f"\n## {current}")
-        lines.append(f"[{s['id']}] {s['title']}\nURL: {s['url']}\n{s['content']}")
+        lines.append(wrap_source(s["id"], s["title"], s["content"], s["url"]))
     return "\n\n".join(lines).strip()
 
 
@@ -152,4 +155,4 @@ async def follow_up_search(queries: list[str], existing: list[dict], limit: int 
                         "content": r.get("content", "")[:EXCERPT_CHARS].strip(),
                     })
                     break
-    return new
+    return [sanitize_source(s) for s in new]

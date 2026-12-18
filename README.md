@@ -166,4 +166,5 @@ evals/
 
 - Every API and WebSocket request is authenticated with the user's Supabase token; database calls run as that user, so Row Level Security limits them to their own rows.
 - CORS accepts only the configured frontend origins.
+- **Prompt-injection defence** ([`backend/tools/safety.py`](backend/tools/safety.py)): web pages and PDFs are untrusted. Sentences that address an AI with instructions are removed, fake prompt markup is stripped, every source is wrapped in `<source>` tags that agents are told to treat as data only, and the final report loses any image, HTML or link that doesn't point at a real source (blocking redirection and image-based data leaks). Cleaned sources are counted and shown to the user. The pattern filter is a heuristic; the tagging and output check limit what gets past it.
 - Secrets live in environment variables; `.env` files are git-ignored.

@@ -167,6 +167,7 @@ async def execute_research(query, user_id, token, emit, review_plan=None, docume
         "report": result.get("report", ""),
         "chart_data": result.get("chart_data"),
         "task_id": task_id,
+        "safety": result.get("safety"),
     })
     save({
         "status": "completed",

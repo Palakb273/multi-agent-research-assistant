@@ -134,6 +134,7 @@ async def run_research(query, progress_callback=None, cancel_event: threading.Ev
         "chart_title": state.get("chart_title"),
         "report": state["report"],
         "citation_check": state["citation_check"],
+        "safety": state.get("safety", {}),
         "critic": {
             "revisions": state.get("revisions", 0),
             "unsupported_before": state.get("unsupported_before", 0),

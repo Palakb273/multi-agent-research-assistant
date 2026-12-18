@@ -1,6 +1,7 @@
 import re
 from crewai import Agent, Task
 from backend.config import get_llm
+from backend.tools.safety import UNTRUSTED_NOTE
 
 
 def create_writer_agent():
@@ -53,7 +54,7 @@ def create_writer_task(agent, research_query, analysis_output, source_index):
             f"Write a comprehensive research report based on the following analysis:\n\n"
             f"Original Research Question: {research_query}\n\n"
             f"Analysis:\n{analysis_output}\n\n"
-            f"Sources you may cite (use ONLY these numbers):\n{source_index}\n\n"
+            f"{UNTRUSTED_NOTE}\n\nSources you may cite (use ONLY these ids):\n{source_index}\n\n"
             f"Your report should follow this structure:\n"
             f"1. **Title**: A compelling, descriptive title\n"
             f"2. **Executive Summary**: A 2-3 paragraph overview of the key findings\n"
@@ -97,7 +98,7 @@ def create_revision_task(agent, unsupported, source_index):
         description=(
             f"A fact-checker found that these report sentences are NOT supported by the "
             f"sources they cite:\n{listed}\n\n"
-            f"Sources you may cite (use ONLY these numbers):\n{source_index}\n\n"
+            f"{UNTRUSTED_NOTE}\n\nSources you may cite (use ONLY these ids):\n{source_index}\n\n"
             f"Rewrite each sentence so it says only what a source supports, and cite that "
             f"source as [n]. Drop any number that no source excerpt states. If no source "
             f"supports the sentence at all, answer DELETE for it.\n"

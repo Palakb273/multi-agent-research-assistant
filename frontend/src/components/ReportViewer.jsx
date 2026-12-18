@@ -25,7 +25,7 @@ import html2canvas from 'html2canvas'
 import { jsPDF } from 'jspdf'
 import ChartVisualizations from './ChartVisualizations'
 
-function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, cached = false }) {
+function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, cached = false, safety = null }) {
 
     const handleExportPDF = async () => {
         const element = document.getElementById('report-content-export');
@@ -129,6 +129,12 @@ function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, 
                     <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
                         Query: "{query}"
                     </p>
+                    {safety && (safety.flagged_sources > 0 || safety.removed_from_report > 0) && (
+                        <p className="cached-note">
+                            Safety: {safety.flagged_sources} source(s) contained instructions aimed at AI and were
+                            cleaned; {safety.removed_from_report} unverified link(s) or image(s) were removed from the report.
+                        </p>
+                    )}
                     {cached && (
                         <p className="cached-note">
                             Saved report: you asked this in the last 24 hours, so no new research was run.
