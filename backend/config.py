@@ -63,7 +63,13 @@ ROLE_MODELS = {
     # On the same draft and sources, the 20b model rejected 3 of 16 citations
     # that the 120b model (correctly) accepted, and never the reverse.
     "verifier": GROQ_MODEL,
+    "critic": GROQ_MODEL_FAST,
 }
+
+# gpt-oss models write hidden reasoning before answering, and those tokens count
+# against the daily quota. Short, structured jobs (a plan, yes/no verdicts,
+# search queries) don't need much of it; analysis and writing keep the default.
+ROLE_REASONING = {"planner": "low", "verifier": "low", "critic": "low"}
 
 def get_llm(role: str = "writer"):
     """
@@ -83,6 +89,7 @@ def get_llm(role: str = "writer"):
         api_key=GROQ_API_KEY,
         base_url=GROQ_BASE_URL,
         temperature=0.7,
+        reasoning_effort=ROLE_REASONING.get(role),
         # The client retries a single rate-limited call after the wait Groq
         # asks for (up to 60s), so an agent keeps its progress instead of
         # restarting its step. Longer (daily) limits are handled in crew.py.

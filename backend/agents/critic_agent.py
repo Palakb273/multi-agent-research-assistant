@@ -22,7 +22,7 @@ def create_critic_agent():
         goal="Find evidence gaps in a draft report and plan searches that close them.",
         backstory=("You review research drafts the way a demanding editor does: every "
                    "factual claim needs a source that actually says it."),
-        llm=get_llm("analyzer"),
+        llm=get_llm("critic"),
         max_iter=2,
         verbose=True,
     )

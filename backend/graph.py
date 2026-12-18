@@ -48,6 +48,14 @@ def merge_usage(a: dict, b: dict) -> dict:
     return {k: (a or {}).get(k, 0) + (b or {}).get(k, 0) for k in set(a or {}) | set(b or {})}
 
 
+def merge_usage_by_node(a: dict, b: dict) -> dict:
+    """Reducer: per-node token tallies, summed when a node runs more than once."""
+    out = {k: dict(v) for k, v in (a or {}).items()}
+    for node, usage in (b or {}).items():
+        out[node] = merge_usage(out.get(node, {}), usage)
+    return out
+
+
 class ResearchState(TypedDict, total=False):
     query: str
     plan: dict
@@ -68,6 +76,7 @@ class ResearchState(TypedDict, total=False):
     report: str
     citation_check: dict
     token_usage: Annotated[dict, merge_usage]
+    usage_by_node: Annotated[dict, merge_usage_by_node]   # where the tokens go
 
 
 # ----- helpers ----------------------------------------------------------------
@@ -279,12 +288,22 @@ def route_after_revise(state: ResearchState) -> str:
     return "finalize" if state.get("critic_error") else "verify"
 
 
+def _tracked(name, fn):
+    """Wrap a node so its token usage is also recorded under its own name."""
+    async def node(state, config):
+        update = await fn(state, config)
+        if update.get("token_usage"):
+            update["usage_by_node"] = {name: update["token_usage"]}
+        return update
+    return node
+
+
 def build_graph():
     g = StateGraph(ResearchState)
     for name, fn in [("plan", plan_node), ("search", search_node), ("analyze", analyze_node),
                      ("write", write_node), ("verify", verify_node), ("critic", critic_node),
                      ("revise", revise_node), ("finalize", finalize_node)]:
-        g.add_node(name, fn)
+        g.add_node(name, _tracked(name, fn))
     g.add_edge(START, "plan")
     g.add_edge("plan", "search")
     g.add_edge("search", "analyze")

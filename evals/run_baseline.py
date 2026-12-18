@@ -50,6 +50,7 @@ async def run_one(question: dict) -> dict:
             token_usage=result.get("token_usage"),
             citation_check=result.get("citation_check"),
             critic=result.get("critic"),
+            usage_by_node=result.get("usage_by_node"),
         )
     except Exception as e:
         row.update(ok=False, error=f"{type(e).__name__}: {e}", stage_seconds=stage_seconds)
@@ -57,7 +58,12 @@ async def run_one(question: dict) -> dict:
     return row
 
 
-def _citation_precision(runs):
+def _avg_by_node(runs):
+    nodes = {n for r in runs for n in (r.get("usage_by_node") or {})}
+    return {n: round(statistics.mean((r.get("usage_by_node") or {}).get(n, {}).get("total_tokens", 0)
+                                     for r in runs)) for n in sorted(nodes)}
+
+
     checked = [r["citation_check"] for r in runs if r.get("citation_check")]
     sup = sum(c["supported"] for c in checked)
     total = sup + sum(c["unsupported"] for c in checked)
@@ -82,6 +88,7 @@ def summarise(rows: list[dict]) -> dict:
         "chart_data_rate": round(sum(r["has_chart_data"] for r in ok) / len(ok), 2),
         # Share of cited sentences the verifier found supported by their source.
         "citation_precision": _citation_precision(ok),
+        "avg_tokens_by_node": _avg_by_node(ok),
     }
 
 

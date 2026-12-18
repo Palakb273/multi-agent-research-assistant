@@ -139,6 +139,7 @@ async def run_research(query, progress_callback=None, cancel_event: threading.Ev
             "unsupported_after": state["citation_check"]["unsupported"],
         },
         "token_usage": usage,
+        "usage_by_node": state.get("usage_by_node") or {},
     }
 
 
