@@ -64,6 +64,7 @@ def _avg_by_node(runs):
                                      for r in runs)) for n in sorted(nodes)}
 
 
+def _citation_precision(runs):
     checked = [r["citation_check"] for r in runs if r.get("citation_check")]
     sup = sum(c["supported"] for c in checked)
     total = sup + sum(c["unsupported"] for c in checked)
@@ -111,13 +112,15 @@ async def main():
         if i < len(questions):
             await asyncio.sleep(args.pause)
 
-    summary = summarise(rows)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(
-        {"ran_at": datetime.now().isoformat(timespec="seconds"), "summary": summary, "runs": rows},
-        indent=2,
-    ), encoding="utf-8")
+    ran_at = datetime.now().isoformat(timespec="seconds")
+    # Save the runs first: a bug in the summary must never lose a benchmark
+    # that took many minutes and a good part of the daily quota.
+    out.write_text(json.dumps({"ran_at": ran_at, "runs": rows}, indent=2), encoding="utf-8")
+    summary = summarise(rows)
+    out.write_text(json.dumps({"ran_at": ran_at, "summary": summary, "runs": rows}, indent=2),
+                   encoding="utf-8")
     print("\nSummary:", json.dumps(summary, indent=2))
     print(f"Saved to {out}")
 
