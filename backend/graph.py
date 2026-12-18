@@ -39,7 +39,8 @@ from backend.tools.citations import (
     MAX_CLAIMS, VERIFY_BATCH, apply_verdicts, create_verifier_agent, create_verify_task,
     extract_claims, parse_verdicts, strip_own_references,
 )
-from backend.tools.parallel_search import fan_out_search, follow_up_search
+from backend.tools.parallel_search import fan_out_search, follow_up_search, format_sources
+from backend.rag.retrieval import hybrid_search
 
 # Critic loop budget. One revision round fits the free tier's daily quota;
 # more rounds cost a full report rewrite each.
@@ -156,11 +157,46 @@ async def search_node(state: ResearchState, config: RunnableConfig):
     plan = ResearchPlan.model_validate(state["plan"])
     await notify("search", "active", "Searching all sub-questions in parallel...")
     text, sources, failed = await fan_out_search(plan)
+
+    # The user's uploaded PDFs: the best passages for each sub-question.
+    doc_chunks = config["configurable"].get("doc_chunks") or []
+    if doc_chunks:
+        await notify("search", "active", "Searching your documents...")
+        doc_sources = await asyncio.to_thread(_search_documents, plan, doc_chunks, len(sources))
+        if doc_sources:
+            sources = doc_sources + sources                        # documents first
+            for i, src in enumerate(sources, 1):
+                src["id"] = i
+            text = format_sources(sources)
+
     note = f"{len(sources)} unique sources from {len(plan.sub_tasks)} sub-questions"
     if failed:
         note += f" ({failed} queries failed)"
     await notify("search", "done", note)
     return {"sources_text": text, "sources": sources}
+
+
+DOC_PASSAGES_PER_SUBTASK = 3
+
+
+def _search_documents(plan, chunks, _offset):
+    """Hybrid search (BM25 + embeddings, reranked) per sub-question over the
+    user's chunks; returns them shaped like web sources."""
+    seen, found = set(), []
+    for task in plan.sub_tasks:
+        query = f"{task.title}. {task.search_queries[0]}"
+        for c in hybrid_search(query, chunks, k=DOC_PASSAGES_PER_SUBTASK):
+            key = (c["document_id"], c["chunk_index"])
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append({
+                "id": 0, "sub_task": task.title, "query": query, "tool": "document",
+                "title": f"{c['document_name']}, page {c['page']}",
+                "url": f"#document-{c['document_id']}-page-{c['page']}-{c['chunk_index']}",
+                "content": c["content"][:450],
+            })
+    return found
 
 
 async def analyze_node(state: ResearchState, config: RunnableConfig):
@@ -350,12 +386,13 @@ def build_graph():
 research_graph = build_graph()
 
 
-async def run_graph(query: str, notify, cancel_event, review_plan=None) -> dict[str, Any]:
+async def run_graph(query: str, notify, cancel_event, review_plan=None, doc_chunks=None) -> dict[str, Any]:
     """Run the graph to the end. If `review_plan` (an async function taking the
     plan and returning a decision) is given, the run pauses after planning and
     resumes with the user's decision."""
     thread_id = str(uuid.uuid4())
-    config = {"configurable": {"notify": notify, "cancel_event": cancel_event, "thread_id": thread_id}}
+    config = {"configurable": {"notify": notify, "cancel_event": cancel_event, "thread_id": thread_id,
+                               "doc_chunks": doc_chunks}}
     try:
         result = await research_graph.ainvoke(
             {"query": query, "review_plan": review_plan is not None, "sources": [], "token_usage": {}},

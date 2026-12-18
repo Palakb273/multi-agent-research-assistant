@@ -189,3 +189,63 @@ def find_recent_report(user_id, query, token, max_age_hours=24):
         if " ".join((row.get("query") or "").lower().split()) == normalised and row.get("report"):
             return row
     return None
+
+
+# ----- uploaded documents -----------------------------------------------------
+
+def save_document(user_id, token, name, pages, chunks):
+    """Store a document and its chunks (with embeddings, if any) for this user."""
+    supabase = get_user_supabase(token)
+    doc = (
+        supabase.table("documents")
+        .insert({"user_id": user_id, "name": name, "pages": pages, "chunks": len(chunks)})
+        .execute()
+    ).data[0]
+    rows = [{"document_id": doc["id"], "user_id": user_id, "chunk_index": c["chunk_index"],
+             "page": c["page"], "content": c["content"], "embedding": c.get("embedding")}
+            for c in chunks]
+    for i in range(0, len(rows), 200):          # batched inserts keep requests small
+        supabase.table("document_chunks").insert(rows[i:i + 200]).execute()
+    return doc
+
+
+def list_documents(user_id, token):
+    supabase = get_user_supabase(token)
+    return (
+        supabase.table("documents")
+        .select("id, name, pages, chunks, created_at")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .execute()
+    ).data or []
+
+
+def delete_document(document_id, token):
+    """Chunks go with it (ON DELETE CASCADE). RLS limits this to the owner."""
+    supabase = get_user_supabase(token)
+    return supabase.table("documents").delete().eq("id", document_id).execute().data
+
+
+def load_chunks(document_ids, token):
+    """All chunks of the given documents the user owns, with the document name."""
+    if not document_ids:
+        return []
+    supabase = get_user_supabase(token)
+    docs = {d["id"]: d["name"] for d in (
+        supabase.table("documents").select("id, name").in_("id", list(document_ids)).execute()
+    ).data or []}
+    if not docs:
+        return []
+    chunks = []
+    for doc_id in docs:
+        rows = (
+            supabase.table("document_chunks")
+            .select("document_id, chunk_index, page, content, embedding")
+            .eq("document_id", doc_id)
+            .order("chunk_index")
+            .execute()
+        ).data or []
+        for r in rows:
+            r["document_name"] = docs[doc_id]
+        chunks.extend(rows)
+    return chunks

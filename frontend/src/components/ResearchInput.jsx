@@ -17,6 +17,7 @@
  */
 
 import { useState } from 'react'
+import DocumentsPanel from './DocumentsPanel'
 
 const SUGGESTED_TOPICS = [
     'AI Ethics & Bias in 2025',
@@ -27,17 +28,18 @@ const SUGGESTED_TOPICS = [
     'Mental Health & Gen Z',
 ]
 
-function ResearchInput({ onSubmit, error }) {
+function ResearchInput({ onSubmit, error, apiBase, token }) {
     const [inputValue, setInputValue] = useState('')
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [reviewPlan, setReviewPlan] = useState(false)
+    const [documentIds, setDocumentIds] = useState([])
 
     const handleSubmit = async () => {
         const trimmed = inputValue.trim()
         if (!trimmed || isSubmitting) return
 
         setIsSubmitting(true)
-        await onSubmit(trimmed, { reviewPlan })
+        await onSubmit(trimmed, { reviewPlan, documentIds })
         setIsSubmitting(false)
     }
 
@@ -77,6 +79,11 @@ function ResearchInput({ onSubmit, error }) {
                         />
                         Let me review the research plan before searching
                     </label>
+
+                    {token && (
+                        <DocumentsPanel apiBase={apiBase} token={token}
+                            selected={documentIds} onChange={setDocumentIds} />
+                    )}
 
                     <div className="research-input-footer">
                         <span className="char-count">

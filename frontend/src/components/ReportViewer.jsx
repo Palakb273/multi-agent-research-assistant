@@ -108,9 +108,11 @@ function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, 
             const label = Array.isArray(props.children) ? props.children.join('') : props.children
             if (typeof label === 'string' && /^\[\d+\]$/.test(label)) {
                 const unsupported = props.title === 'Not supported by this source'
+                // Uploaded-document citations point inside the app (#document-...).
+                const external = !String(props.href || '').startsWith('#')
                 return (
                     <sup className={`citation-sup${unsupported ? ' unsupported' : ''}`}>
-                        <a {...props} target="_blank" rel="noreferrer">{label}</a>
+                        <a {...props} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>{label}</a>
                     </sup>
                 )
             }

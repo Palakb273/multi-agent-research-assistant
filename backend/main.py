@@ -4,7 +4,7 @@ import json
 import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Depends, Security, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, File, HTTPException, Depends, Security, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -71,7 +71,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -91,18 +91,19 @@ def _chart_from_analysis(analysis):
         return None
 
 
-async def execute_research(query, user_id, token, emit, review_plan=None):
+async def execute_research(query, user_id, token, emit, review_plan=None, document_ids=None):
     """Run the pipeline, send every event through `emit`, and save the result.
 
     Both the SSE and WebSocket endpoints use this, so transport and pipeline
     logic stay separate.
     """
-    from backend.supabase_client import find_recent_report, log_research_task, update_research_task
+    from backend.supabase_client import find_recent_report, load_chunks, log_research_task, update_research_task
 
     # Same question asked again recently: return the saved report instantly
     # instead of spending another run's worth of free-tier tokens.
     try:
-        cached = find_recent_report(user_id, query, token)
+        # Not with documents: the same question over different PDFs is a new question.
+        cached = None if document_ids else find_recent_report(user_id, query, token)
     except Exception as e:
         cached = None
         print(f"⚠️  Cache lookup skipped: {e}")
@@ -143,8 +144,15 @@ async def execute_research(query, user_id, token, emit, review_plan=None):
             "data": str(data)[:500] if data else None,
         })
 
+    doc_chunks = []
+    if document_ids:
+        try:
+            doc_chunks = load_chunks(document_ids, token)
+        except Exception as e:
+            print(f"⚠️  Could not load documents: {e}")
     try:
-        result = await run_research(query, progress_callback, review_plan=review_plan)
+        result = await run_research(query, progress_callback, review_plan=review_plan,
+                                    doc_chunks=doc_chunks)
     except asyncio.CancelledError:
         save({"status": "cancelled"})
         raise
@@ -171,6 +179,53 @@ async def execute_research(query, user_id, token, emit, review_plan=None):
 
 
 #Endpoints
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+
+@app.post("/api/documents")
+async def upload_document(file: UploadFile = File(...), auth=Depends(get_current_user)):
+    """Upload a PDF: extract text, split into chunks, embed, store for this user."""
+    user, token = auth
+    from backend.rag.documents import DocumentError, chunk_pages, extract_pages
+    from backend.rag.retrieval import embed
+    from backend.supabase_client import save_document
+
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="PDFs can be at most 10 MB.")
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported.")
+    try:
+        pages = extract_pages(data)
+    except DocumentError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    chunks = chunk_pages(pages)
+    # Embedding is CPU work: run it off the event loop.
+    vectors = await asyncio.to_thread(embed, [c["content"] for c in chunks])
+    if vectors:
+        for c, v in zip(chunks, vectors):
+            c["embedding"] = v
+    name = (file.filename or "document.pdf")[:200]
+    doc = save_document(user.id, token, name, len(pages), chunks)
+    return {"id": doc["id"], "name": name, "pages": len(pages), "chunks": len(chunks)}
+
+
+@app.get("/api/documents")
+async def get_documents(auth=Depends(get_current_user)):
+    from backend.supabase_client import list_documents
+    user, token = auth
+    return list_documents(user.id, token)
+
+
+@app.delete("/api/documents/{document_id}")
+async def remove_document(document_id: str, auth=Depends(get_current_user)):
+    from backend.supabase_client import delete_document
+    _, token = auth
+    if not delete_document(document_id, token):
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return {"deleted": document_id}
+
 
 @app.post("/api/research")
 async def start_research(
@@ -263,6 +318,7 @@ async def research_socket(websocket: WebSocket):
     run = asyncio.create_task(execute_research(
         query, user.id, token, websocket.send_json,
         review_plan=review_plan if start.get("review_plan") else None,
+        document_ids=[str(d) for d in (start.get("document_ids") or [])][:10],
     ))
     reader = asyncio.create_task(read_client())
     done, _ = await asyncio.wait({run, reader}, return_when=asyncio.FIRST_COMPLETED)

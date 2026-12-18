@@ -130,7 +130,7 @@ function App() {
         })
     }
 
-    const startResearch = async (researchQuery, { reviewPlan = false } = {}) => {
+    const startResearch = async (researchQuery, { reviewPlan = false, documentIds = [] } = {}) => {
         if (!session) return;
 
         const key = crypto.randomUUID()
@@ -160,6 +160,7 @@ function App() {
             // Browsers can't send headers on a WebSocket, so the token goes in the first message.
             ws.send(JSON.stringify({
                 type: 'start', token: session.access_token, query: researchQuery, review_plan: reviewPlan,
+                document_ids: documentIds,
             }))
         }
 
@@ -375,6 +376,8 @@ function App() {
                         <ResearchInput
                             onSubmit={startResearch}
                             error={error}
+                            apiBase={API_BASE}
+                            token={session?.access_token}
                         />
                     </>
                 )}

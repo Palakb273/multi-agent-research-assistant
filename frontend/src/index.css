@@ -1350,3 +1350,17 @@ a:hover {
 }
 .plan-review .new-research-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .pipeline-agent.review .agent-status-badge { color: #d97706; }
+
+/* Uploaded documents */
+.documents-panel { margin: 8px 0 4px; font-size: 13px; }
+.documents-head { display: flex; align-items: center; justify-content: space-between; color: var(--text-muted); }
+.documents-upload {
+  background: none; color: inherit; cursor: pointer;
+  border: 1px dashed rgba(255, 255, 255, 0.25); border-radius: 8px; padding: 4px 10px;
+}
+.documents-upload:disabled { opacity: 0.6; cursor: wait; }
+.documents-item { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+.documents-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.documents-meta { color: var(--text-muted); }
+.documents-item button { background: none; border: none; color: var(--text-muted); cursor: pointer; }
+.documents-error { color: #f87171; margin: 4px 0; }

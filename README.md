@@ -14,7 +14,10 @@ Built entirely on free tiers: Groq (LLMs), Tavily and DuckDuckGo (search), Supab
 
 - **Agent graph with a self-correction loop:** the pipeline is a LangGraph state machine. A verifier checks each cited sentence against its source; if too many fail, a critic agent plans follow-up searches and the writer revises only the flagged sentences.
 - **Grounded inline citations:** the writer may cite only the numbered sources it was given, and the References list is built in code from the search results, so every link is real. Unsupported citations are flagged in the report.
-- **Parallel fan-out search:** the planner returns a structured plan, and every planned query runs at the same time, with no LLM in the loop.
+- **Parallel fan-out search across tools:** the planner returns a structured plan and picks sources per sub-question (web, Wikipedia, arXiv). Every query runs at the same time with no LLM in the loop, and each web result is replaced with the passage of the full page that best matches the query.
+- **Research over your own PDFs (hybrid RAG):** upload PDFs and include them in a run. Passages are found with BM25 keyword search plus `bge-small` embeddings, merged with reciprocal rank fusion and reranked by a small cross-encoder, all running locally on CPU at no cost. They are cited like any other source.
+- **Human in the loop:** optionally review the plan before searching. The graph pauses with LangGraph's `interrupt`, you edit the sub-questions and queries, and the run resumes from its checkpoint.
+- **Saved-report reuse:** asking the same question again within 24 hours returns the saved report instantly instead of spending another run's quota.
 - **Real-time progress over WebSockets:** watch each agent work, run several research tasks at once, switch between them, and cancel any run. Cancelling blocks every further model call for that run.
 - **Model routing for free-tier limits:** planning, analysis and verification run on a smaller model and the final report on a larger one, since each model has its own daily quota. Short rate limits are retried; long ones fall back to the smaller model or fail fast with a clear message.
 - **Charts from the data:** a small structured call extracts comparable numbers from the analysis and the frontend renders them with Chart.js.
@@ -27,7 +30,8 @@ Built entirely on free tiers: Groq (LLMs), Tavily and DuckDuckGo (search), Supab
 ```mermaid
 graph TD
     START([question]) --> plan
-    plan[Planner<br/>structured plan] --> search[Parallel search<br/>Tavily, DuckDuckGo fallback]
+    plan[Planner<br/>structured plan] --> review{{Optional plan review<br/>interrupt / resume}}
+    review --> search[Parallel search<br/>web, Wikipedia, arXiv, your PDFs]
     search --> analyze[Analyzer<br/>insights + chart data]
     analyze --> write[Writer<br/>cites numbered sources]
     write --> verify[Verifier<br/>checks each citation]
@@ -65,7 +69,8 @@ When the critic loop runs, it rewrites only the flagged sentences; in the latest
 | Layer | Tools |
 |---|---|
 | Agents and orchestration | LangGraph, CrewAI agents, Groq (`gpt-oss-20b`, `gpt-oss-120b`) |
-| Search | Tavily, DuckDuckGo fallback (`ddgs`) |
+| Search and retrieval | Tavily, DuckDuckGo fallback (`ddgs`), Wikipedia, arXiv, Trafilatura page reader |
+| Documents (RAG) | pypdf, rank-bm25, fastembed (`bge-small-en-v1.5`, ONNX), FlashRank reranker |
 | Backend | FastAPI, WebSockets, Pydantic |
 | Auth and data | Supabase Auth, PostgreSQL with Row Level Security |
 | Frontend | React 18, Vite, Chart.js, react-markdown |
@@ -77,7 +82,7 @@ When the critic loop runs, it rewrites only the flagged sentences; in the latest
 
 You need Python 3.10–3.12, Node.js 18+, and free accounts at [Groq](https://console.groq.com), [Tavily](https://tavily.com) and [Supabase](https://supabase.com).
 
-**1. Database.** In your Supabase project, open the SQL Editor, paste [`backend/supabase_schema.sql`](backend/supabase_schema.sql) and run it.
+**1. Database.** In your Supabase project, open the SQL Editor, paste [`backend/supabase_schema.sql`](backend/supabase_schema.sql) and run it. (Upgrading an existing project? Run [`backend/migrations/002_documents.sql`](backend/migrations/002_documents.sql) for document uploads.)
 
 **2. Backend.**
 ```bash
@@ -119,6 +124,8 @@ python -m evals.run_baseline --limit 3
 | `TAVILY_API_KEY` | backend | Web search (DuckDuckGo is used if it fails) |
 | `SUPABASE_URL`, `SUPABASE_KEY` | backend | Token checks and saving reports |
 | `ALLOWED_ORIGINS` | backend | Comma-separated frontend URLs allowed by CORS |
+| `ENABLE_EMBEDDINGS` | backend (optional) | `false` uses BM25 + reranking only for documents, saving ~175 MB of memory on small hosts |
+| `CONTACT_URL` | backend (optional) | Contact URL sent to Wikipedia, which requires clients to identify themselves |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | frontend | Sign-in |
 | `VITE_API_URL` | frontend | Backend URL |
 
@@ -137,6 +144,11 @@ backend/
     parallel_search.py  Fan-out and follow-up search
     web_search.py       Tavily with DuckDuckGo fallback
     citations.py        Claim extraction, verifier, References builder
+    research_tools.py   Wikipedia, arXiv, full-page reader, passage selection
+  rag/
+    documents.py        PDF text extraction and chunking
+    retrieval.py        Hybrid search: BM25 + embeddings, rank fusion, reranking
+  migrations/           SQL to upgrade an existing database
   supabase_client.py    Per-user database access under RLS
   supabase_schema.sql   Table, indexes and RLS policies
 frontend/src/

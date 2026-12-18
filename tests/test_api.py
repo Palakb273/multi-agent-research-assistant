@@ -78,7 +78,7 @@ def test_websocket_plan_review_round_trip(client, monkeypatch):
     monkeypatch.setattr(sc, "log_research_task", lambda *a: {"id": "t9"})
     monkeypatch.setattr(sc, "update_research_task", lambda *a: None)
 
-    async def fake_run(query, progress_callback, review_plan=None):
+    async def fake_run(query, progress_callback, review_plan=None, **kwargs):
         decision = await review_plan({"sub_tasks": [{"title": "A", "search_queries": ["q"]}]})
         return {"report": f"used {decision['plan']['sub_tasks'][0]['search_queries'][0]}"}
 
