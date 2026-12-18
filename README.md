@@ -1,5 +1,7 @@
 # 🔍 Multi-Agent Research Assistant
 
+[![CI](https://github.com/Palakb273/multi-agent-research-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/Palakb273/multi-agent-research-assistant/actions/workflows/ci.yml)
+
 Ask a research question and get back a cited, fact-checked report. A team of AI agents plans the research, searches the web in parallel, analyzes the sources, writes the report, checks every citation against its source, and re-researches the claims that don't hold up.
 
 **Live demo:** https://multi-agent-research-assistant-seven.vercel.app
@@ -96,7 +98,14 @@ npm run dev
 ```
 The app runs on http://localhost:5173.
 
-**4. Benchmark (optional).**
+**4. Tests.**
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
+The tests replace every agent with a scripted fake, so they run in seconds with no API keys. They cover the critic loop (revise, skip, and keep the draft when revision fails), cancellation, citation checks, saved-report reuse, auth, CORS and WebSocket input checks. GitHub Actions runs them and builds the frontend on every push.
+
+**5. Benchmark (optional).**
 ```bash
 python -m evals.run_baseline --limit 3
 ```
@@ -133,6 +142,7 @@ backend/
 frontend/src/
   App.jsx               Runs, WebSockets, history
   components/           Agent progress, report viewer, charts, sidebar, auth
+tests/                  Fast tests with scripted fake agents (run in CI)
 evals/
   questions.json        Benchmark questions
   run_baseline.py       Latency, tokens, sources, citation precision
