@@ -21,6 +21,7 @@ flag) travel in the run's config under "configurable".
 import asyncio
 import json
 import operator
+import time
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
@@ -85,6 +86,8 @@ class ResearchState(TypedDict, total=False):
     safety: dict
     token_usage: Annotated[dict, merge_usage]
     usage_by_node: Annotated[dict, merge_usage_by_node]   # where the tokens go
+    trace: Annotated[list[dict], operator.add]            # one span per node run
+    started_at: float
 
 
 # ----- helpers ----------------------------------------------------------------
@@ -357,9 +360,16 @@ def route_after_revise(state: ResearchState) -> str:
 
 
 def _tracked(name, fn):
-    """Wrap a node so its token usage is also recorded under its own name."""
+    """Wrap a node to record a trace span (start, duration, tokens) and its
+    token usage under its own name. Nodes that run twice (verify after a
+    revision) get two spans."""
     async def node(state, config):
+        start = time.time()
         update = await fn(state, config)
+        span = {"node": name, "start_s": round(start - state.get("started_at", start), 2),
+                "duration_s": round(time.time() - start, 2),
+                "tokens": (update.get("token_usage") or {}).get("total_tokens", 0)}
+        update["trace"] = [span]
         if update.get("token_usage"):
             update["usage_by_node"] = {name: update["token_usage"]}
         return update
@@ -402,7 +412,8 @@ async def run_graph(query: str, notify, cancel_event, review_plan=None, doc_chun
                                "doc_chunks": doc_chunks}}
     try:
         result = await research_graph.ainvoke(
-            {"query": query, "review_plan": review_plan is not None, "sources": [], "token_usage": {}},
+            {"query": query, "review_plan": review_plan is not None, "sources": [], "token_usage": {},
+             "trace": [], "started_at": time.time()},
             config,
         )
         while result.get("__interrupt__"):

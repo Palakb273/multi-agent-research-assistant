@@ -245,6 +245,8 @@ function App() {
                 taskId: task_id,
                 cached: Boolean(event.cached),
                 safety: event.safety || null,
+                trace: event.trace || null,
+                tokenUsage: event.token_usage || null,
             })
             fetchHistory()
             return
@@ -400,6 +402,8 @@ function App() {
                         chartData={viewedRun.chartData}
                         cached={viewedRun.cached}
                         safety={viewedRun.safety}
+                        trace={viewedRun.trace}
+                        tokenUsage={viewedRun.tokenUsage}
                         onNewResearch={startNew}
                         onCopy={() => copyText(viewedRun.report)}
                     />

@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS research_tasks (
     
     -- Writer Agent output: final Markdown research report
     report TEXT,
+
+    -- Per-step timing, tokens, citation and safety stats for the run
+    trace JSONB,
     
     -- Timestamps for tracking
     created_at TIMESTAMPTZ DEFAULT NOW(),

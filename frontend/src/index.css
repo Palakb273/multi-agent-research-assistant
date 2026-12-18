@@ -1364,3 +1364,12 @@ a:hover {
 .documents-meta { color: var(--text-muted); }
 .documents-item button { background: none; border: none; color: var(--text-muted); cursor: pointer; }
 .documents-error { color: #f87171; margin: 4px 0; }
+
+/* Run details (trace) */
+.run-details { margin-top: 24px; font-size: 13px; color: var(--text-muted); }
+.run-details summary { cursor: pointer; }
+.run-timeline { margin-top: 10px; display: grid; gap: 6px; }
+.run-span { display: grid; grid-template-columns: 90px 1fr 130px; align-items: center; gap: 10px; }
+.run-span-track { position: relative; height: 8px; background: rgba(255, 255, 255, 0.06); border-radius: 4px; overflow: hidden; }
+.run-span-bar { position: absolute; top: 0; bottom: 0; background: #6366f1; border-radius: 4px; }
+.run-span-meta { text-align: right; font-variant-numeric: tabular-nums; }

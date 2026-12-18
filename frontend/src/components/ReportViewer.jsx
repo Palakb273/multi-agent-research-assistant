@@ -25,7 +25,41 @@ import html2canvas from 'html2canvas'
 import { jsPDF } from 'jspdf'
 import ChartVisualizations from './ChartVisualizations'
 
-function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, cached = false, safety = null }) {
+const STEP_LABELS = {
+    plan: 'Planner', review: 'Plan review', search: 'Search', analyze: 'Analyzer',
+    write: 'Writer', verify: 'Verifier', critic: 'Critic', revise: 'Revision', finalize: 'Finalize',
+}
+
+/** Per-step timeline and token use for this run (the run's trace). */
+function RunDetails({ trace, tokenUsage }) {
+    const total = Math.max(...trace.map(s => s.start_s + s.duration_s), 0.01)
+    return (
+        <details className="run-details">
+            <summary>
+                Run details: {total.toFixed(0)}s
+                {tokenUsage?.total_tokens ? `, ${tokenUsage.total_tokens.toLocaleString()} tokens` : ''}
+            </summary>
+            <div className="run-timeline">
+                {trace.map((s, i) => (
+                    <div className="run-span" key={i}>
+                        <span className="run-span-name">{STEP_LABELS[s.node] || s.node}</span>
+                        <span className="run-span-track">
+                            <span className="run-span-bar" style={{
+                                marginLeft: `${(s.start_s / total) * 100}%`,
+                                width: `${Math.max((s.duration_s / total) * 100, 0.8)}%`,
+                            }} />
+                        </span>
+                        <span className="run-span-meta">
+                            {s.duration_s.toFixed(1)}s{s.tokens ? ` · ${s.tokens.toLocaleString()} tok` : ''}
+                        </span>
+                    </div>
+                ))}
+            </div>
+        </details>
+    )
+}
+
+function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, cached = false, safety = null, trace = null, tokenUsage = null }) {
 
     const handleExportPDF = async () => {
         const element = document.getElementById('report-content-export');
@@ -184,6 +218,7 @@ function ReportViewer({ report, query, onNewResearch, onCopy, chartData = null, 
                     )}
                 </div>
                 {chartData && <ChartVisualizations data={chartData} />}
+                {trace && trace.length > 0 && <RunDetails trace={trace} tokenUsage={tokenUsage} />}
             </div>
         </div>
     )

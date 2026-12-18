@@ -135,7 +135,13 @@ async def execute_research(query, user_id, token, emit, review_plan=None, docume
         try:
             update_research_task(task_id, updates, token)
         except Exception as e:
-            print(f"⚠️  Supabase update failed: {e}")
+            if "trace" in updates:
+                # Database not migrated yet (no trace column): never lose the
+                # report over its trace. See backend/migrations/003_trace.sql.
+                print(f"⚠️  Saving without trace: {e}")
+                save({k: v for k, v in updates.items() if k != "trace"})
+            else:
+                print(f"⚠️  Supabase update failed: {e}")
 
     async def progress_callback(agent_name, status, data=None):
         await emit({
@@ -168,6 +174,8 @@ async def execute_research(query, user_id, token, emit, review_plan=None, docume
         "chart_data": result.get("chart_data"),
         "task_id": task_id,
         "safety": result.get("safety"),
+        "trace": result.get("trace"),
+        "token_usage": result.get("token_usage"),
     })
     save({
         "status": "completed",
@@ -176,6 +184,8 @@ async def execute_research(query, user_id, token, emit, review_plan=None, docume
         "sources": result.get("source_list"),
         "analysis": result.get("analysis"),
         "report": result.get("report"),
+        "trace": {"spans": result.get("trace"), "token_usage": result.get("token_usage"),
+                  "citation_check": result.get("citation_check"), "safety": result.get("safety")},
     })
 
 

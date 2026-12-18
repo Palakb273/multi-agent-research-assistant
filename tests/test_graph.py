@@ -121,3 +121,13 @@ def test_invalid_edited_plan_is_rejected(fake_pipeline):
 
     with pytest.raises(Exception):
         asyncio.run(crew.run_research("q", review_plan=bad))
+
+
+def test_trace_has_a_span_per_node_run(fake_pipeline):
+    fake_pipeline()                       # critic path: verify runs twice
+    result = run()
+    nodes = [s["node"] for s in result["trace"]]
+    assert nodes[:5] == ["plan", "review", "search", "analyze", "write"]
+    assert nodes.count("verify") == 2 and nodes[-1] == "finalize"
+    assert all(s["duration_s"] >= 0 and s["start_s"] >= 0 for s in result["trace"])
+    assert sum(s["tokens"] for s in result["trace"]) == result["token_usage"]["total_tokens"]
