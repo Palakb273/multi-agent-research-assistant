@@ -1,0 +1,35 @@
+name: Quality gate
+
+# Runs real research on 3 benchmark questions and fails if success rate,
+# citation precision or key-fact coverage drop below evals/thresholds.json.
+# Manual only: each run spends real (free-tier) LLM quota. Run it before
+# merging a prompt or model change.
+on:
+  workflow_dispatch:
+    inputs:
+      questions:
+        description: "Number of benchmark questions"
+        default: "3"
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run benchmark with quality gate
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          ENABLE_EMBEDDINGS: "false"
+        run: python -m evals.run_baseline --limit ${{ inputs.questions }} --pause 45 --out evals/results/gate.json --gate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-gate-results
+          path: evals/results/gate.json

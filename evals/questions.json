@@ -1,22 +1,202 @@
 [
-  {"id": "q01", "domain": "technology", "query": "What are the main approaches to reducing hallucinations in large language models?"},
-  {"id": "q02", "domain": "technology", "query": "How do vector databases differ from traditional relational databases?"},
-  {"id": "q03", "domain": "technology", "query": "What is the current state of quantum computing error correction?"},
-  {"id": "q04", "domain": "technology", "query": "Compare WebAssembly and JavaScript for performance-critical web applications."},
-  {"id": "q05", "domain": "technology", "query": "What are the security risks of AI agents that browse the web?"},
-  {"id": "q06", "domain": "business", "query": "How is India's UPI payment system changing digital payments globally?"},
-  {"id": "q07", "domain": "business", "query": "What factors drive the growth of quick-commerce companies in India?"},
-  {"id": "q08", "domain": "business", "query": "What are the economics of electric vehicle battery recycling?"},
-  {"id": "q09", "domain": "business", "query": "How are companies measuring ROI from generative AI adoption?"},
-  {"id": "q10", "domain": "business", "query": "What is the outlook for the semiconductor supply chain after 2024?"},
-  {"id": "q11", "domain": "science", "query": "What is known about the health effects of microplastics in humans?"},
-  {"id": "q12", "domain": "science", "query": "How do mRNA vaccines work and what diseases are they being developed for?"},
-  {"id": "q13", "domain": "science", "query": "What are the leading approaches to carbon capture and how effective are they?"},
-  {"id": "q14", "domain": "science", "query": "What has the James Webb Space Telescope revealed about early galaxies?"},
-  {"id": "q15", "domain": "science", "query": "How does CRISPR gene editing work and what are its current clinical uses?"},
-  {"id": "q16", "domain": "policy", "query": "What are the key provisions of the EU AI Act?"},
-  {"id": "q17", "domain": "policy", "query": "How do different countries regulate cryptocurrency?"},
-  {"id": "q18", "domain": "policy", "query": "What does India's Digital Personal Data Protection Act require of companies?"},
-  {"id": "q19", "domain": "education", "query": "What does research say about the effectiveness of AI tutors for students?"},
-  {"id": "q20", "domain": "education", "query": "How is remote work affecting productivity according to recent studies?"}
+  {
+    "id": "q01",
+    "domain": "technology",
+    "query": "What are the main approaches to reducing hallucinations in large language models?",
+    "key_facts": [
+      "Retrieval-augmented generation grounds answers in retrieved documents",
+      "Fine-tuning or human-feedback training on accurate data reduces hallucinations",
+      "Outputs can be checked after generation, e.g. by fact-checking or self-consistency"
+    ]
+  },
+  {
+    "id": "q02",
+    "domain": "technology",
+    "query": "How do vector databases differ from traditional relational databases?",
+    "key_facts": [
+      "Vector databases store embeddings and search by similarity (nearest neighbours)",
+      "They use approximate nearest-neighbour indexes such as HNSW",
+      "Relational databases store rows in tables queried with SQL for exact matches and joins"
+    ]
+  },
+  {
+    "id": "q03",
+    "domain": "technology",
+    "query": "What is the current state of quantum computing error correction?",
+    "key_facts": [
+      "A logical qubit is encoded across many physical qubits",
+      "The surface code is a leading error-correction scheme",
+      "Physical error rates must be below a threshold for error correction to help"
+    ]
+  },
+  {
+    "id": "q04",
+    "domain": "technology",
+    "query": "Compare WebAssembly and JavaScript for performance-critical web applications.",
+    "key_facts": [
+      "WebAssembly is a compiled binary format that runs at near-native speed",
+      "JavaScript is dynamically typed and JIT-compiled",
+      "WebAssembly cannot access the DOM directly and works through JavaScript"
+    ]
+  },
+  {
+    "id": "q05",
+    "domain": "technology",
+    "query": "What are the security risks of AI agents that browse the web?",
+    "key_facts": [
+      "Web content can carry prompt injection that hijacks the agent",
+      "Agents can leak private data to attackers",
+      "Agents may take unintended actions, so least privilege or human confirmation is advised"
+    ]
+  },
+  {
+    "id": "q06",
+    "domain": "business",
+    "query": "How is India's UPI payment system changing digital payments globally?",
+    "key_facts": [
+      "UPI is operated by the National Payments Corporation of India (NPCI)",
+      "UPI enables real-time, interoperable bank-to-bank payments from a phone",
+      "UPI is being linked with payment systems in other countries"
+    ]
+  },
+  {
+    "id": "q07",
+    "domain": "business",
+    "query": "What factors drive the growth of quick-commerce companies in India?",
+    "key_facts": [
+      "Quick-commerce relies on dark stores located close to customers",
+      "Deliveries are promised within minutes (roughly 10 to 30)",
+      "Dense urban demand and gig delivery workers support the model"
+    ]
+  },
+  {
+    "id": "q08",
+    "domain": "business",
+    "query": "What are the economics of electric vehicle battery recycling?",
+    "key_facts": [
+      "Recycling recovers valuable metals such as lithium, cobalt and nickel",
+      "Profitability depends heavily on metal prices",
+      "Main methods are hydrometallurgy and pyrometallurgy"
+    ]
+  },
+  {
+    "id": "q09",
+    "domain": "business",
+    "query": "How are companies measuring ROI from generative AI adoption?",
+    "key_facts": [
+      "Companies measure productivity or time savings",
+      "Companies measure cost reductions or revenue impact",
+      "Attributing value is hard and many pilots don't reach production"
+    ]
+  },
+  {
+    "id": "q10",
+    "domain": "business",
+    "query": "What is the outlook for the semiconductor supply chain after 2024?",
+    "key_facts": [
+      "Advanced chip manufacturing is concentrated in Taiwan, notably TSMC",
+      "Governments are subsidising domestic production, e.g. the US CHIPS Act",
+      "Demand for AI chips is a major growth driver"
+    ]
+  },
+  {
+    "id": "q11",
+    "domain": "science",
+    "query": "What is known about the health effects of microplastics in humans?",
+    "key_facts": [
+      "Microplastics have been detected in human blood or tissues",
+      "Their health effects in humans are not yet well established",
+      "Researchers are concerned about inflammation or oxidative stress"
+    ]
+  },
+  {
+    "id": "q12",
+    "domain": "science",
+    "query": "How do mRNA vaccines work and what diseases are they being developed for?",
+    "key_facts": [
+      "mRNA instructs cells to make a protein that triggers an immune response",
+      "The mRNA is delivered in lipid nanoparticles",
+      "mRNA vaccines are being developed for diseases beyond COVID-19, such as cancer or flu"
+    ]
+  },
+  {
+    "id": "q13",
+    "domain": "science",
+    "query": "What are the leading approaches to carbon capture and how effective are they?",
+    "key_facts": [
+      "Direct air capture removes CO2 from ambient air",
+      "Point-source capture traps CO2 at power plants or industrial sites",
+      "Captured CO2 is stored underground, and costs and scale remain major limits"
+    ]
+  },
+  {
+    "id": "q14",
+    "domain": "science",
+    "query": "What has the James Webb Space Telescope revealed about early galaxies?",
+    "key_facts": [
+      "JWST observes in infrared, letting it see very distant, early galaxies",
+      "It found bright or massive galaxies earlier than many models predicted",
+      "These findings challenge or refine models of early galaxy formation"
+    ]
+  },
+  {
+    "id": "q15",
+    "domain": "science",
+    "query": "How does CRISPR gene editing work and what are its current clinical uses?",
+    "key_facts": [
+      "Cas9 is guided by a guide RNA to cut DNA at a specific site",
+      "The cell's repair of the cut introduces the edit",
+      "A CRISPR therapy (Casgevy) is approved for sickle cell disease and beta thalassemia"
+    ]
+  },
+  {
+    "id": "q16",
+    "domain": "policy",
+    "query": "What are the key provisions of the EU AI Act?",
+    "key_facts": [
+      "The EU AI Act classifies AI systems by risk level",
+      "Some practices, such as social scoring, are prohibited",
+      "High-risk systems and general-purpose AI models carry specific obligations"
+    ]
+  },
+  {
+    "id": "q17",
+    "domain": "policy",
+    "query": "How do different countries regulate cryptocurrency?",
+    "key_facts": [
+      "Approaches range from bans to licensing frameworks such as the EU's MiCA",
+      "Many countries tax gains from cryptocurrency",
+      "Anti-money-laundering and know-your-customer rules apply to crypto businesses"
+    ]
+  },
+  {
+    "id": "q18",
+    "domain": "policy",
+    "query": "What does India's Digital Personal Data Protection Act require of companies?",
+    "key_facts": [
+      "Companies need consent (or another lawful basis) to process personal data",
+      "Data fiduciaries have duties including reporting data breaches",
+      "A Data Protection Board enforces the law and can impose large penalties"
+    ]
+  },
+  {
+    "id": "q19",
+    "domain": "education",
+    "query": "What does research say about the effectiveness of AI tutors for students?",
+    "key_facts": [
+      "Some studies find AI tutors improve learning outcomes",
+      "Students may over-rely on AI and learn less",
+      "Effectiveness depends on design, e.g. guiding students rather than giving answers"
+    ]
+  },
+  {
+    "id": "q20",
+    "domain": "education",
+    "query": "How is remote work affecting productivity according to recent studies?",
+    "key_facts": [
+      "Research findings on remote-work productivity are mixed",
+      "Hybrid work often maintains productivity",
+      "Concerns remain about collaboration, innovation or mentoring"
+    ]
+  }
 ]

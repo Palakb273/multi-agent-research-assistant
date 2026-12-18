@@ -51,7 +51,13 @@ The graph is defined in [`backend/graph.py`](backend/graph.py). Each node reads 
 
 ## 📊 Benchmarks
 
-Measured with [`evals/run_baseline.py`](evals/run_baseline.py) on questions from [`evals/questions.json`](evals/questions.json).
+Measured with [`evals/run_baseline.py`](evals/run_baseline.py) on questions from [`evals/questions.json`](evals/questions.json). Each of the 20 questions lists 3 key facts a good answer should cover. The benchmark records:
+
+- **Citation precision:** the share of cited sentences that the verifier finds supported by their source (faithfulness).
+- **Key-fact coverage:** the share of expected facts the report covers, graded by an LLM judge ([`evals/judge.py`](evals/judge.py)).
+- **Latency, tokens per run and per agent step, sources and chart rate.**
+
+A manual [quality-gate workflow](.github/workflows/quality-gate.yml) runs the benchmark on real models and fails if success rate, citation precision or coverage fall below [`evals/thresholds.json`](evals/thresholds.json); run it before merging a prompt or model change (it needs `GROQ_API_KEY` and `TAVILY_API_KEY` as repository secrets).
 
 | | Before | After |
 |---|---|---|

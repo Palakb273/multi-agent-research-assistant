@@ -51,11 +51,37 @@ async def run_one(question: dict) -> dict:
             citation_check=result.get("citation_check"),
             critic=result.get("critic"),
             usage_by_node=result.get("usage_by_node"),
+            report=result.get("report", ""),
         )
+        if question.get("key_facts"):
+            row["key_fact_coverage"] = await judge_coverage(row["report"], question["key_facts"])
     except Exception as e:
         row.update(ok=False, error=f"{type(e).__name__}: {e}", stage_seconds=stage_seconds)
     row["total_seconds"] = round(time.perf_counter() - started, 2)
     return row
+
+
+async def judge_coverage(report: str, facts: list[str]) -> dict:
+    """Ask the judge which key facts the report covers. A judge failure is
+    recorded, not fatal: the run itself succeeded."""
+    import threading
+    from backend.crew import _run_step
+    from evals.judge import create_judge, create_judge_task, parse_coverage
+    try:
+        judge = create_judge()
+        out = await asyncio.to_thread(_run_step, judge, create_judge_task(judge, report, facts),
+                                      threading.Event())
+        verdicts = parse_coverage(str(out), len(facts))
+        return {"covered": sum(verdicts.values()), "judged": len(verdicts), "facts": len(facts)}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"[:200]}
+
+
+def _coverage(runs):
+    judged = [r["key_fact_coverage"] for r in runs if (r.get("key_fact_coverage") or {}).get("judged")]
+    covered = sum(c["covered"] for c in judged)
+    total = sum(c["judged"] for c in judged)
+    return round(covered / total, 2) if total else None
 
 
 def _avg_by_node(runs):
@@ -74,12 +100,13 @@ def _citation_precision(runs):
 def summarise(rows: list[dict]) -> dict:
     ok = [r for r in rows if r["ok"]]
     if not ok:
-        return {"runs": len(rows), "succeeded": 0}
+        return {"runs": len(rows), "succeeded": 0, "success_rate": 0.0}
     latencies = sorted(r["total_seconds"] for r in ok)
     p95_index = max(0, round(0.95 * len(latencies)) - 1)
     return {
         "runs": len(rows),
         "succeeded": len(ok),
+        "success_rate": round(len(ok) / len(rows), 2),
         "latency_p50_s": round(statistics.median(latencies), 1),
         "latency_p95_s": round(latencies[p95_index], 1),
         "avg_total_tokens": round(statistics.mean(r["token_usage"]["total_tokens"] for r in ok)),
@@ -89,14 +116,29 @@ def summarise(rows: list[dict]) -> dict:
         "chart_data_rate": round(sum(r["has_chart_data"] for r in ok) / len(ok), 2),
         # Share of cited sentences the verifier found supported by their source.
         "citation_precision": _citation_precision(ok),
+        # Share of expected key facts the reports cover, graded by an LLM judge.
+        "key_fact_coverage": _coverage(ok),
         "avg_tokens_by_node": _avg_by_node(ok),
     }
+
+
+def check_gate(summary: dict) -> list[str]:
+    """Compare a summary against evals/thresholds.json; return the failures."""
+    thresholds = json.loads((Path(__file__).parent / "thresholds.json").read_text(encoding="utf-8"))
+    failures = []
+    for metric, minimum in thresholds.items():
+        value = summary.get(metric)
+        if value is None or value < minimum:
+            failures.append(f"{metric} = {value}, minimum {minimum}")
+    return failures
 
 
 async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--out", default="evals/results/baseline.json")
+    parser.add_argument("--gate", action="store_true",
+                        help="exit with an error if quality is below evals/thresholds.json")
     parser.add_argument("--pause", type=float, default=20.0,
                         help="seconds between questions, to stay under free-tier rate limits")
     args = parser.parse_args()
@@ -123,6 +165,13 @@ async def main():
                    encoding="utf-8")
     print("\nSummary:", json.dumps(summary, indent=2))
     print(f"Saved to {out}")
+    if args.gate:
+        failures = check_gate(summary)
+        for f in failures:
+            print("GATE FAILED:", f)
+        if failures:
+            raise SystemExit(1)
+        print("Quality gate passed.")
 
 
 if __name__ == "__main__":
