@@ -130,3 +130,59 @@ def test_share_rejects_bad_ids_and_other_users_reports(client, monkeypatch):
 def test_templates_are_listed_publicly(client):
     ids = [t["id"] for t in client.get("/api/templates").json()]
     assert ids[0] == "general" and {"market", "literature", "comparison", "policy"} <= set(ids)
+
+
+def _background_setup(monkeypatch):
+    saved, outcome = [], []
+    monkeypatch.setattr(main, "verify_token", lambda t: type("User", (), {"id": "user-1"})())
+    monkeypatch.setattr(sc, "find_recent_report", lambda *a, **k: None)
+    monkeypatch.setattr(sc, "log_research_task", lambda *a: {"id": "t-bg"})
+    monkeypatch.setattr(sc, "update_research_task", lambda task_id, updates, token: saved.append(dict(updates)))
+
+    async def slow_run(query, progress_callback, **kwargs):
+        try:
+            await progress_callback("planner", "active")
+            await asyncio.sleep(0.5)                       # still working when the browser leaves
+            await progress_callback("planner", "done")
+            outcome.append("finished")
+            return {"report": "# Finished in the background", "plan": "p", "sources": "s",
+                    "analysis": "a", "token_usage": {}}
+        except asyncio.CancelledError:
+            outcome.append("cancelled")
+            raise
+
+    monkeypatch.setattr(main, "run_research", slow_run)
+    return saved, outcome
+
+
+def _wait_for(condition, seconds=5.0):
+    import time
+    end = time.time() + seconds
+    while time.time() < end and not condition():
+        time.sleep(0.05)
+    return condition()
+
+
+def test_run_finishes_and_saves_after_browser_disconnects(monkeypatch):
+    saved, outcome = _background_setup(monkeypatch)
+    with TestClient(main.app) as tc:                       # one server loop for the whole test
+        with tc.websocket_connect("/ws/research") as ws:
+            ws.send_json({"type": "start", "token": "good", "query": "q"})
+            assert ws.receive_json()["agent"] == "run"
+        # socket closed without cancelling
+        assert _wait_for(lambda: outcome == ["finished"])
+        assert _wait_for(lambda: any(u.get("report") == "# Finished in the background" for u in saved))
+        assert _wait_for(lambda: not main.BACKGROUND_RUNS)          # task released when done
+
+
+def test_explicit_cancel_still_stops_the_run(monkeypatch):
+    saved, outcome = _background_setup(monkeypatch)
+    with TestClient(main.app) as tc:
+        with tc.websocket_connect("/ws/research") as ws:
+            ws.send_json({"type": "start", "token": "good", "query": "q"})
+            assert ws.receive_json()["agent"] == "run"
+            ws.send_json({"type": "cancel"})
+            msgs = [ws.receive_json() for _ in range(2)]
+        assert any(m.get("status") == "cancelled" for m in msgs)
+        assert _wait_for(lambda: outcome == ["cancelled"])
+        assert not any(u.get("report") for u in saved)

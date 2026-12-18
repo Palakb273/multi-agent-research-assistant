@@ -78,6 +78,9 @@ app.add_middleware(
 
 
 PLAN_REVIEW_TIMEOUT = 300   # seconds to wait for the user to approve the plan
+# Runs whose browser disconnected. Holding a reference keeps the task alive
+# until it finishes and saves its report.
+BACKGROUND_RUNS: set[asyncio.Task] = set()
 _CHART_BLOCK = re.compile(r"## Visualization Data\s*```json\s*(\[.*?\])\s*```", re.S)
 
 
@@ -312,12 +315,16 @@ async def research_socket(websocket: WebSocket):
     cancelled = asyncio.Event()
 
     async def read_client():
+        """Returns "cancel" when the user cancels, "disconnect" when the socket drops."""
         while True:
-            message = await websocket.receive_json()
+            try:
+                message = await websocket.receive_json()
+            except Exception:
+                return "disconnect"
             kind = message.get("type")
             if kind == "cancel":
                 cancelled.set()
-                return
+                return "cancel"
             if kind in ("plan", "approve"):
                 await review_answers.put(message)
 
@@ -329,8 +336,20 @@ async def research_socket(websocket: WebSocket):
             return {}   # no answer: continue with the planner's plan
         return {"plan": answer["plan"]} if answer.get("type") == "plan" and answer.get("plan") else {}
 
+    detached = asyncio.Event()
+
+    async def emit(message):
+        """Send progress while the browser is connected; after it leaves, the
+        run carries on silently and its report is saved to history."""
+        if detached.is_set():
+            return
+        try:
+            await websocket.send_json(message)
+        except Exception:
+            detached.set()
+
     run = asyncio.create_task(execute_research(
-        query, user.id, token, websocket.send_json,
+        query, user.id, token, emit,
         review_plan=review_plan if start.get("review_plan") else None,
         document_ids=[str(d) for d in (start.get("document_ids") or [])][:10],
         template=start.get("template") if start.get("template") in TEMPLATES else None,
@@ -338,13 +357,20 @@ async def research_socket(websocket: WebSocket):
     reader = asyncio.create_task(read_client())
     done, _ = await asyncio.wait({run, reader}, return_when=asyncio.FIRST_COMPLETED)
 
-    if reader in done:
-        # The client cancelled, or the socket dropped (receive raised).
+    if reader in done and reader.result() == "cancel":
         run.cancel()
         try:
             await websocket.send_json({"agent": "run", "status": "cancelled"})
         except Exception:
             pass
+    elif reader in done:
+        # Browser left (refresh, closed tab, lost connection) without cancelling:
+        # finish the run in the background instead of wasting what it has spent.
+        detached.set()
+        review_answers.put_nowait({"type": "approve"})   # nobody left to review the plan
+        BACKGROUND_RUNS.add(run)
+        run.add_done_callback(BACKGROUND_RUNS.discard)
+        print(f"ℹ️  Client disconnected; finishing run in the background ({len(BACKGROUND_RUNS)} active)")
     else:
         reader.cancel()
 

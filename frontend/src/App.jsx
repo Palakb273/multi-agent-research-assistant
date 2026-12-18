@@ -283,7 +283,10 @@ function App() {
             if (res.ok) {
                 const data = await res.json()
                 setQuery(data.query || '')
-                setReport(data.report || '')
+                const stillRunning = !data.report && ['pending', 'in_progress'].includes(data.status)
+                setReport(data.report || (stillRunning
+                    ? '_This research is still running in the background. Open it again in a minute to see the report._'
+                    : ''))
 
                 // Extract chartData from analysis text if it exists
                 let extractedChartData = null;
@@ -430,6 +433,8 @@ function App() {
                         chartData={chartData}
                         onNewResearch={startNew}
                         onCopy={copyReport}
+                        onShare={selectedTaskId && report && !report.startsWith('_This research is still running')
+                            ? () => shareReport(selectedTaskId) : null}
                     />
                 )}
             </main>
