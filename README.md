@@ -57,6 +57,8 @@ Measured with [`evals/run_baseline.py`](evals/run_baseline.py) on questions from
 - **Key-fact coverage:** the share of expected facts the report covers, graded by an LLM judge ([`evals/judge.py`](evals/judge.py)).
 - **Latency, tokens per run and per agent step, sources and chart rate.**
 
+Every run also records a **trace**: one span per graph step with its start time, duration and tokens. The report shows it as a "Run details" timeline and it is saved with the report (run [`backend/migrations/003_trace.sql`](backend/migrations/003_trace.sql) on an existing database).
+
 A manual [quality-gate workflow](.github/workflows/quality-gate.yml) runs the benchmark on real models and fails if success rate, citation precision or coverage fall below [`evals/thresholds.json`](evals/thresholds.json); run it before merging a prompt or model change (it needs `GROQ_API_KEY` and `TAVILY_API_KEY` as repository secrets).
 
 | | Before | After |
@@ -108,6 +110,12 @@ cp .env.example .env             # Supabase URL and publishable key
 npm run dev
 ```
 The app runs on http://localhost:5173.
+
+**Or with Docker** (backend and frontend together, after filling in both `.env` files):
+```bash
+docker compose --env-file frontend/.env up --build
+```
+The app runs on http://localhost:5173 and the API on http://localhost:8000. The backend image runs as a non-root user and has a health check.
 
 **4. Tests.**
 ```bash

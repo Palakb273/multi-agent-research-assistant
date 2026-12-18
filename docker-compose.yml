@@ -1,0 +1,24 @@
+# Run the whole app locally:
+#   docker compose --env-file frontend/.env up --build
+# The backend reads its settings from .env at runtime; the frontend's Supabase
+# values (frontend/.env) are baked into the bundle at build time.
+services:
+  backend:
+    build: .
+    env_file: .env
+    environment:
+      ALLOWED_ORIGINS: http://localhost:5173
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY}
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend

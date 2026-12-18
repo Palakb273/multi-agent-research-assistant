@@ -1,0 +1,14 @@
+.venv
+venv
+**/__pycache__
+**/node_modules
+frontend/dist
+.git
+.github
+.env
+.env.*
+!.env.example
+docs
+evals/results
+tests
+*.log
