@@ -66,9 +66,20 @@ A manual [quality-gate workflow](.github/workflows/quality-gate.yml) runs the be
 | Median time per report | 157 s | 31 s (parallel search) |
 | Search step | ~55 s (agent loop) | ~2 s (parallel fan-out) |
 | Tokens per report | ~70k | ~20k |
-| Citation precision (share of cited sentences supported by their source) | 29% | 64% (writer sees source excerpts, no unsourced numbers, verifier on the larger model) |
+| Citation precision (share of cited sentences supported by their source) | 29% | 64%, then **81%** with page reading and source excerpts |
 
-When the critic loop runs, it rewrites only the flagged sentences; in the latest benchmark it cut unsupported claims from 6 to 4 on one question while keeping the report's length. With all agents active, a report takes about 2.5–4 minutes on the free tier, because each model call waits under Groq's per-minute token limit.
+**Latest full-pipeline run** (2 questions, all agents including verifier, critic and judge; verifier and judge on the 20b model):
+
+| Metric | Result |
+|---|---|
+| Success rate | 2/2 |
+| Median / slowest time per report | 129 s / 152 s |
+| Citation precision | 81% (46 of 57 cited sentences supported) |
+| Key-fact coverage (LLM judge) | 80% |
+| Sources per report | ~20 |
+| Tokens per report | ~33k: analyze 12.6k, verify 10.3k, write 6.2k, revise 2.2k, plan 1.3k, critic 0.3k |
+
+The critic loop ran on one of the two questions and rewrote only the flagged sentences. Two questions is a small sample; run `python -m evals.run_baseline --limit 5` for a wider check. The 120b model allows only 100 requests a day on Groq's free tier, so the verifier and judge use the 20b model and 120b is kept for the Writer.
 
 ---
 

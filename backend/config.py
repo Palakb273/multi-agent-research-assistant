@@ -60,9 +60,11 @@ ROLE_MODELS = {
     "search": GROQ_MODEL_FAST,
     "analyzer": GROQ_MODEL_FAST,
     "writer": GROQ_MODEL,
-    # On the same draft and sources, the 20b model rejected 3 of 16 citations
-    # that the 120b model (correctly) accepted, and never the reverse.
-    "verifier": GROQ_MODEL,
+    # The 20b model judged slightly more strictly than 120b (3 of 16 citations
+    # in one comparison), but 120b allows only 100 requests a day on the free
+    # tier, about 10 reports. The verifier runs several batches per report, so
+    # it uses 20b (1,000 a day) and 120b is kept for the Writer.
+    "verifier": GROQ_MODEL_FAST,
     "critic": GROQ_MODEL_FAST,
 }
 
