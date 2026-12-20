@@ -40,7 +40,11 @@ function DocumentsPanel({ apiBase, token, selected, onChange }) {
             await load()
             onChange([...selected, body.id])        // newly uploaded = included
         } catch (e) {
-            setError(e.message)
+            // fetch only throws when no response arrived: the server was asleep,
+            // restarted or dropped the connection.
+            setError(e instanceof TypeError
+                ? 'Could not reach the server. It may be waking up; try again in a minute.'
+                : e.message)
         } finally {
             setUploading(false)
             if (fileInput.current) fileInput.current.value = ''

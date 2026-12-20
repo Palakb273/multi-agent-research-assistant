@@ -218,13 +218,28 @@ async def upload_document(file: UploadFile = File(...), auth=Depends(get_current
     except DocumentError as e:
         raise HTTPException(status_code=400, detail=str(e))
     chunks = chunk_pages(pages)
-    # Embedding is CPU work: run it off the event loop.
-    vectors = await asyncio.to_thread(embed, [c["content"] for c in chunks])
+    # Embedding is CPU work: run it off the event loop. If it fails, the
+    # document is still searchable by keywords.
+    try:
+        vectors = await asyncio.to_thread(embed, [c["content"] for c in chunks])
+    except Exception as e:
+        print(f"⚠️  Embedding failed, storing without vectors: {e}")
+        vectors = None
     if vectors:
         for c, v in zip(chunks, vectors):
             c["embedding"] = v
     name = (file.filename or "document.pdf")[:200]
-    doc = save_document(user.id, token, name, len(pages), chunks)
+    # An unhandled error would reach the browser without CORS headers and show
+    # only "Failed to fetch"; return a real message instead.
+    try:
+        doc = save_document(user.id, token, name, len(pages), chunks)
+    except Exception as e:
+        print(f"⚠️  Could not save document: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save the document. Check that the documents tables exist "
+                   "(backend/migrations/002_documents.sql).",
+        )
     return {"id": doc["id"], "name": name, "pages": len(pages), "chunks": len(chunks)}
 
 
