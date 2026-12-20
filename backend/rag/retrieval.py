@@ -34,7 +34,11 @@ _reranker = None
 
 
 def embeddings_enabled() -> bool:
-    return os.getenv("ENABLE_EMBEDDINGS", "true").lower() not in ("0", "false", "no")
+    # The embedding model adds ~130 MB, which with a running report can push
+    # Render's free 512 MB instance over its limit and restart it mid-run.
+    # So on Render (which sets RENDER=true) it is off unless explicitly enabled.
+    default = "false" if os.getenv("RENDER") else "true"
+    return os.getenv("ENABLE_EMBEDDINGS", default).lower() not in ("0", "false", "no")
 
 
 def _get_embedder():
