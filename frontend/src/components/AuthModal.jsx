@@ -7,10 +7,12 @@ function AuthModal({ onAuthSuccess }) {
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
+    const [notice, setNotice] = useState('');
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
+        setNotice('');
         setLoading(true);
 
         try {
@@ -21,11 +23,19 @@ function AuthModal({ onAuthSuccess }) {
                 });
                 if (error) throw error;
             } else {
-                const { error } = await supabase.auth.signUp({
+                const { data, error } = await supabase.auth.signUp({
                     email,
-                    password
+                    password,
+                    // The confirmation link returns to the site the user signed up on,
+                    // not to Supabase's default Site URL.
+                    options: { emailRedirectTo: window.location.origin }
                 });
                 if (error) throw error;
+                if (!data.session) {
+                    setNotice('Check your email and click the confirmation link, then log in.');
+                    setIsLogin(true);
+                    return;
+                }
             }
             // Assuming App is listening to authStateChange, we may not even need onAuthSuccess here
             // But we can call it just in case
@@ -48,6 +58,7 @@ function AuthModal({ onAuthSuccess }) {
 
                 <form onSubmit={handleSubmit} className="auth-form">
                     {error && <div className="auth-error">{error}</div>}
+                    {notice && <div className="auth-notice">{notice}</div>}
 
                     <div className="form-group">
                         <label htmlFor="email">Email address</label>
