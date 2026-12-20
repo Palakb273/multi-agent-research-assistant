@@ -6,7 +6,23 @@
  * list of all research sessions stored in Supabase.
  */
 
-function HistorySidebar({ liveRuns = [], activeLiveKey, onSelectLive, history, activeId, onSelect, onNewResearch, userEmail, onLogout }) {
+import { useEffect, useState } from 'react'
+
+function HistorySidebar({ liveRuns = [], activeLiveKey, onSelectLive, history, activeId, onSelect, onNewResearch, userEmail, onLogout, onArchive, onDelete }) {
+    const [menuFor, setMenuFor] = useState(null)       // id of the item whose menu is open
+    const [showArchived, setShowArchived] = useState(false)
+
+    // Close the menu on any click outside it.
+    useEffect(() => {
+        if (!menuFor) return
+        const close = () => setMenuFor(null)
+        document.addEventListener('click', close)
+        return () => document.removeEventListener('click', close)
+    }, [menuFor])
+
+    const active = history.filter((h) => !h.archived)
+    const archived = history.filter((h) => h.archived)
+
     const formatDate = (dateStr) => {
         try {
             const date = new Date(dateStr)
@@ -24,6 +40,41 @@ function HistorySidebar({ liveRuns = [], activeLiveKey, onSelectLive, history, a
         } catch {
             return ''
         }
+    }
+
+    function renderItem(item) {
+        return (
+            <div
+                key={item.id}
+                className={`history-item ${item.id === activeId ? 'active' : ''} ${menuFor === item.id ? 'menu-open' : ''}`}
+                onClick={() => onSelect(item.id)}
+            >
+                <span className="history-icon">📄</span>
+                <div className="history-text">
+                    <div className="history-query">{item.query}</div>
+                    <div className="history-date">{formatDate(item.created_at)}</div>
+                </div>
+                <span className={`history-status ${item.status || 'completed'}`} />
+                <button
+                    className="history-menu-btn"
+                    title="More options"
+                    aria-label="More options"
+                    onClick={(e) => { e.stopPropagation(); setMenuFor(menuFor === item.id ? null : item.id) }}
+                >
+                    ⋯
+                </button>
+                {menuFor === item.id && (
+                    <div className="history-menu" onClick={(e) => e.stopPropagation()}>
+                        <button onClick={() => { setMenuFor(null); onArchive(item.id, !item.archived) }}>
+                            {item.archived ? 'Unarchive' : 'Archive'}
+                        </button>
+                        <button className="danger" onClick={() => { setMenuFor(null); onDelete(item.id) }}>
+                            Delete
+                        </button>
+                    </div>
+                )}
+            </div>
+        )
     }
 
     return (
@@ -70,26 +121,25 @@ function HistorySidebar({ liveRuns = [], activeLiveKey, onSelectLive, history, a
 
                 <div className="sidebar-section-title">Recent Research</div>
 
-                {history.length === 0 ? (
+                {active.length === 0 ? (
                     <div className="empty-history">
                         <div className="empty-icon">📚</div>
                         <p>No research history yet.<br />Start your first research!</p>
                     </div>
                 ) : (
-                    history.map((item) => (
-                        <div
-                            key={item.id}
-                            className={`history-item ${item.id === activeId ? 'active' : ''}`}
-                            onClick={() => onSelect(item.id)}
+                    active.map(renderItem)
+                )}
+
+                {archived.length > 0 && (
+                    <>
+                        <button
+                            className="sidebar-section-title archived-toggle"
+                            onClick={() => setShowArchived((v) => !v)}
                         >
-                            <span className="history-icon">📄</span>
-                            <div className="history-text">
-                                <div className="history-query">{item.query}</div>
-                                <div className="history-date">{formatDate(item.created_at)}</div>
-                            </div>
-                            <span className={`history-status ${item.status || 'completed'}`} />
-                        </div>
-                    ))
+                            {showArchived ? '▾' : '▸'} Archived ({archived.length})
+                        </button>
+                        {showArchived && archived.map(renderItem)}
+                    </>
                 )}
             </div>
 

@@ -345,6 +345,35 @@ function App() {
         return link
     }
 
+    const archiveReport = async (taskId, archived) => {
+        const res = await fetch(`${API_BASE}/api/research/${taskId}/archive`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${session?.access_token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ archived }),
+        })
+        if (!res.ok) {
+            const body = await res.json().catch(() => ({}))
+            alert(body.detail || 'Could not archive the report')
+            return
+        }
+        setHistory((h) => h.map((item) => item.id === taskId ? { ...item, archived } : item))
+    }
+
+    const deleteReport = async (taskId) => {
+        if (!window.confirm('Delete this report? This cannot be undone.')) return
+        const res = await fetch(`${API_BASE}/api/research/${taskId}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${session?.access_token}` },
+        })
+        if (!res.ok) {
+            const body = await res.json().catch(() => ({}))
+            alert(body.detail || 'Could not delete the report')
+            return
+        }
+        setHistory((h) => h.filter((item) => item.id !== taskId))
+        if (selectedTaskId === taskId) startNew()
+    }
+
     const handleLogout = async () => {
         await supabase.auth.signOut()
     }
@@ -386,6 +415,8 @@ function App() {
                 onNewResearch={startNew}
                 userEmail={session.user?.email}
                 onLogout={handleLogout}
+                onArchive={archiveReport}
+                onDelete={deleteReport}
             />
 
             <main className="main-content">

@@ -137,3 +137,10 @@ $$;
 
 REVOKE ALL ON FUNCTION get_shared_report(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION get_shared_report(UUID) TO anon, authenticated;
+
+-- Migration 005: archive and delete
+ALTER TABLE research_tasks ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT false;
+
+DROP POLICY IF EXISTS "Users can delete their own research" ON research_tasks;
+CREATE POLICY "Users can delete their own research" ON research_tasks
+    FOR DELETE USING (auth.uid() = user_id);

@@ -128,15 +128,37 @@ def get_research_history(user_id, token, limit=20):
     """
     supabase = get_user_supabase(token)
 
-    result = (
-        supabase.table("research_tasks")
-        .select("id, query, status, created_at")
-        .eq("user_id", user_id)
-        .order("created_at", desc=True)
-        .limit(limit)
-        .execute()
-    )
-    return result.data
+    def fetch(columns):
+        return (
+            supabase.table("research_tasks")
+            .select(columns)
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(limit)
+            .execute()
+        ).data
+
+    try:
+        return fetch("id, query, status, created_at, archived")
+    except Exception:
+        # Before migration 005 there is no archived column; keep history working.
+        return fetch("id, query, status, created_at")
+
+
+def set_archived(task_id, token, archived=True):
+    """Archive or unarchive a report. RLS limits it to the owner; returns
+    False if the report wasn't found or isn't theirs."""
+    supabase = get_user_supabase(token)
+    result = (supabase.table("research_tasks").update({"archived": archived})
+              .eq("id", task_id).execute())
+    return bool(result.data)
+
+
+def delete_research(task_id, token):
+    """Delete a report for good. RLS limits it to the owner."""
+    supabase = get_user_supabase(token)
+    result = supabase.table("research_tasks").delete().eq("id", task_id).execute()
+    return bool(result.data)
 
 
 def get_research_by_id(task_id, token):

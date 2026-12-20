@@ -186,3 +186,24 @@ def test_explicit_cancel_still_stops_the_run(monkeypatch):
         assert any(m.get("status") == "cancelled" for m in msgs)
         assert _wait_for(lambda: outcome == ["cancelled"])
         assert not any(u.get("report") for u in saved)
+
+
+def test_archive_and_delete_reports(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(sc, "set_archived", lambda t, tok, a=True: calls.append(("archive", t, tok, a)) or True)
+    monkeypatch.setattr(sc, "delete_research", lambda t, tok: calls.append(("delete", t, tok)) or True)
+
+    assert client.post(f"/api/research/{TASK}/archive", json={"archived": True}).status_code in (401, 403)
+    assert client.post(f"/api/research/{TASK}/archive", headers=AUTH, json={"archived": True}).json() == {"archived": True}
+    assert client.post(f"/api/research/{TASK}/archive", headers=AUTH, json={"archived": False}).json() == {"archived": False}
+    assert client.delete(f"/api/research/{TASK}").status_code in (401, 403)
+    assert client.delete(f"/api/research/{TASK}", headers=AUTH).json() == {"deleted": TASK}
+    assert calls == [("archive", TASK, "good", True), ("archive", TASK, "good", False), ("delete", TASK, "good")]
+
+
+def test_archive_and_delete_reject_bad_ids_and_other_users(client, monkeypatch):
+    monkeypatch.setattr(sc, "set_archived", lambda *a, **k: False)    # RLS: not this user's
+    monkeypatch.setattr(sc, "delete_research", lambda *a, **k: False)
+    assert client.post(f"/api/research/{TASK}/archive", headers=AUTH, json={}).status_code == 404
+    assert client.delete(f"/api/research/{TASK}", headers=AUTH).status_code == 404
+    assert client.delete("/api/research/not-a-uuid", headers=AUTH).status_code == 404

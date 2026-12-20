@@ -455,6 +455,47 @@ async def unshare_research(task_id: str, auth=Depends(get_current_user)):
     return {"shared": False}
 
 
+class ArchiveRequest(BaseModel):
+    archived: bool = True
+
+
+@app.post("/api/research/{task_id}/archive")
+async def archive_research(task_id: str, body: ArchiveRequest, auth=Depends(get_current_user)):
+    """Hide a report from the main history list (or bring it back)."""
+    _, token = auth
+    if not _UUID.match(task_id):
+        raise HTTPException(status_code=404, detail="Report not found")
+    from backend.supabase_client import set_archived
+    try:
+        ok = await asyncio.to_thread(set_archived, task_id, token, body.archived)
+    except Exception as e:
+        print(f"⚠️  Could not archive report: {e}")
+        raise HTTPException(status_code=500, detail="Could not archive the report. "
+                            "Run backend/migrations/005_archive_delete.sql.")
+    if not ok:
+        raise HTTPException(status_code=404, detail="Report not found")
+    return {"archived": body.archived}
+
+
+@app.delete("/api/research/{task_id}")
+async def delete_research_route(task_id: str, auth=Depends(get_current_user)):
+    """Delete one of your reports for good."""
+    _, token = auth
+    if not _UUID.match(task_id):
+        raise HTTPException(status_code=404, detail="Report not found")
+    from backend.supabase_client import delete_research
+    try:
+        ok = await asyncio.to_thread(delete_research, task_id, token)
+    except Exception as e:
+        print(f"⚠️  Could not delete report: {e}")
+        raise HTTPException(status_code=500, detail="Could not delete the report.")
+    if not ok:
+        # Also what RLS returns before migration 005 adds the delete policy.
+        raise HTTPException(status_code=404, detail="Report not found, or deleting is not "
+                            "enabled yet (run backend/migrations/005_archive_delete.sql).")
+    return {"deleted": task_id}
+
+
 @app.get("/api/shared/{share_id}")
 async def shared_report(share_id: str):
     """Public: read a shared report. Returns only the question, report and chart."""
